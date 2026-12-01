@@ -37,6 +37,7 @@ const crypto = require('node:crypto');
 const { version: SERVER_VERSION } = require('./src/version');
 const tools = require('./src/tools');
 const i18n = require('./src/i18n');
+const prefs = require('./src/prefs');
 const accounts = require('./src/accounts');
 const audit = require('./src/audit');
 const usage = require('./src/usage');
@@ -302,8 +303,10 @@ const server = http.createServer(async (req, res) => {
     return text(res, 400, 'bad url');
   }
 
-  // 本次请求的语言：?lang= → Cookie → Accept-Language → MYLF_LANG → zh-CN
-  const lang = i18n.fromRequest(req, url);
+  // 本次请求的语言来源：?lang= → Cookie → Accept-Language → MYLF_LANG → zh-CN
+  // 拿到 userId、并且鉴权通过之后，再叠加「账号默认语言」（user_prefs）并把 ?lang= 存成默认
+  const seen = i18n.fromRequestEx(req, url);
+  let lang = seen.lang;
 
   // 健康检查不需要鉴权，供容器探针使用
   if (req.method === 'GET' && (url.pathname === '/health' || url.pathname === '/healthz')) {
@@ -370,6 +373,8 @@ const server = http.createServer(async (req, res) => {
   if (!USER_ID_RE.test(userId)) {
     return text(res, 400, i18n.t('非法 userId（仅允许字母数字 . _ - 与中文，1-64 位）：{id}', { id: userId.slice(0, 40) }, lang));
   }
+  // 先按「这个用户的默认语言」取一次（此时还没鉴权，所以只读不写）
+  lang = prefs.resolve(seen, userId);
 
   // ★ 授权校验：凭据属于谁，就只能访问谁。这是本版本补上的洞
   if (userId !== me.userId) {
@@ -390,6 +395,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   ensureTenant(userId);
+
+  // ★ 鉴权通过后才允许把 `?lang=` 写成这个用户的默认语言。
+  //   放在 403 之前就等于：任何人往 /mcp/别人?lang=en 打一发，就能改掉别人的默认语言。
+  if (seen.source === 'query') prefs.setLang(userId, lang);
 
   if (req.method === 'POST') {
     let raw;

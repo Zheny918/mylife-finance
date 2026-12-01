@@ -174,6 +174,28 @@ const postJson = (p, body, cookie) =>
     ok('未知路径 → 404', r.status === 404, String(r.status));
   }
 
+  // 13) 语言的「账号默认」与「浏览器临时」两层
+  //     ?lang= 写账号默认（换浏览器也生效）；Cookie 只影响本浏览器、会话级。
+  //     末尾复位成中文，避免影响后续跑在同一实例上的其它套件。
+  {
+    const langOf = (html) => (html.match(/<html[^>]*lang="([^"]+)"/) || [])[1];
+
+    const setEn = await req('/?lang=en', { headers: { cookie } });
+    ok('?lang=en 渲染英文', langOf(setEn.body) === 'en', langOf(setEn.body));
+    ok('?lang= 顺手清掉浏览器 Cookie（默认已改，别让旧的压着）', /mylf_lang=;/.test(String(setEn.headers.get('set-cookie') || '')), setEn.headers.get('set-cookie'));
+
+    const afterDefault = await req('/', { headers: { cookie } });
+    ok('不带参数、不带语言 Cookie → 用账号默认（英文）', langOf(afterDefault.body) === 'en', langOf(afterDefault.body));
+
+    const tempZh = await req('/', { headers: { cookie: cookie + '; mylf_lang=zh-CN' } });
+    ok('浏览器 Cookie 可临时压住账号默认', langOf(tempZh.body) === 'zh-CN', langOf(tempZh.body));
+
+    const stillEn = await req('/', { headers: { cookie } });
+    ok('临时选择不会改掉账号默认', langOf(stillEn.body) === 'en', langOf(stillEn.body));
+
+    await req('/?lang=zh-CN', { headers: { cookie } }); // 复位
+  }
+
   console.log('\n结果：' + pass + ' 通过 / ' + fail + ' 失败');
   process.exit(fail === 0 ? 0 : 1);
 })().catch((e) => {

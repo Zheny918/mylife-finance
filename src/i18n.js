@@ -10,7 +10,13 @@
  *     生产环境绝不因为缺一条译文把页面搞崩。
  *  3. 英文复数：值可以写成 {"one":"{n} entry","other":"{n} entries"}，按 vars.n 选；
  *     中文侧不涉及复数，msgid 里直接写「共 {n} 笔」。
- *  4. 语言解析优先级：URL ?lang= → Cookie mylf_lang → Accept-Language → 环境变量 MYLF_LANG → zh-CN。
+ *  4. 语言解析优先级（`fromRequestEx` 会同时告出「来自哪一层」）：
+ *       URL ?lang=  →  Cookie mylf_lang  →  **账号默认（user_prefs，见 src/prefs.js）**
+ *       →  Accept-Language  →  环境变量 MYLF_LANG  →  zh-CN
+ *     · `?lang=` 是「定成账号默认」：带身份时写进 user_prefs，并清掉本浏览器 Cookie，一次配置处处生效
+ *       （MCP 连接器地址后面加 `?lang=en` 就是这条路径）。
+ *     · Cookie 是「只在这个浏览器临时改」：界面上 ZH / EN 按钮写的就是它，会话级、关浏览器即失效。
+ *     · 所以默认与临时不会互相覆盖：Cookie 只在有值时才压住账号默认。
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -70,13 +76,25 @@ function readCookies(header) {
  * @param {URL} url
  */
 function fromRequest(req, url) {
+  return fromRequestEx(req, url).lang;
+}
+
+/**
+ * 同 fromRequest，但把「这个语言是从哪来的」也带出来。
+ *
+ * 为什么要知道来源：账号默认语言（`user_prefs`）只该在**没有更明确指示**时兜底 ——
+ * 地址栏写了 `?lang=`、或本浏览器已经选过（Cookie），都算更明确的指示，不能被默认值盖掉。
+ * 来源枚举：query | cookie | header | env | default。
+ */
+function fromRequestEx(req, url) {
   const q = url && url.searchParams ? normalize(url.searchParams.get('lang')) : null;
-  if (q) return q;
+  if (q) return { lang: q, source: 'query' };
   const ck = normalize(readCookies(req && req.headers && req.headers.cookie)[COOKIE]);
-  if (ck) return ck;
+  if (ck) return { lang: ck, source: 'cookie' };
   const al = fromAcceptLanguage(req && req.headers && req.headers['accept-language']);
-  if (al) return al;
-  return defaultLang();
+  if (al) return { lang: al, source: 'header' };
+  if (process.env.MYLF_LANG) return { lang: defaultLang(), source: 'env' };
+  return { lang: FALLBACK, source: 'default' };
 }
 
 /** 没有请求上下文时（stdio MCP、CLI、脚本）用的默认语言 */
@@ -183,9 +201,22 @@ function htmlLang(lang) {
   return normalize(lang) || FALLBACK;
 }
 
-/** 写入 Cookie 的 Set-Cookie 值（切换语言后记住，未登录的登录页也生效） */
+/**
+ * 写入 Cookie 的 Set-Cookie 值。
+ *
+ * ★ 故意**不设 Max-Age** —— 是个会话 Cookie。为什么：
+ *   浏览器里的 Cookie 现在只是「本浏览器的临时选择」（优先级高于账号默认语言），
+ *   账号默认语言存在服务端（`user_prefs`，见 src/prefs.js）。
+ *   如果这里写死一年，客户端上早就定了语言，之后在账号里改默认语言根本盖不住它 ——
+ *   用户会以为「配置没生效」。会话 Cookie 关掉浏览器就没了，正好符合「临时」语义。
+ */
 function cookieHeader(lang) {
-  return COOKIE + '=' + encodeURIComponent(htmlLang(lang)) + '; Path=/; Max-Age=31536000; SameSite=Lax';
+  return COOKIE + '=' + encodeURIComponent(htmlLang(lang)) + '; Path=/; SameSite=Lax';
+}
+
+/** 清除语言 Cookie（`?lang=` 把语言定为账号默认时要顺手清掉，否则旧 Cookie 还压着它） */
+function clearCookieHeader() {
+  return COOKIE + '=; Path=/; Max-Age=0; SameSite=Lax';
 }
 
 /** 调色板：供模板侧 t() 与调试用 */
@@ -398,8 +429,8 @@ function errorPayload(e, lang) {
 
 module.exports = {
   SUPPORTED, FALLBACK, COOKIE,
-  normalize, fromAcceptLanguage, fromRequest, defaultLang, currentLang: currentLang_, withLang,
-  t, dict, messages, htmlLang, cookieHeader, renderHtml,
+  normalize, fromAcceptLanguage, fromRequest, fromRequestEx, defaultLang, currentLang: currentLang_, withLang,
+  t, dict, messages, htmlLang, cookieHeader, clearCookieHeader, renderHtml,
   collectScriptKeys, translateScriptChunk, collapse, translateLiterals, collectLiteralKeys,
   I18nError, err, localizeError, errorPayload,
 };

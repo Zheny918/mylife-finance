@@ -64,7 +64,9 @@ node C:/zzytest/mylife-finance-skill/workbench.js
 
 界面、工具描述、错误消息、导出的看板都支持**中文 / 英文**，随请求语言切换，不影响数据本身：
 
-- 选语言：URL 加 `?lang=en`（同时写 Cookie `mylf_lang`）→ Cookie → `Accept-Language` → 环境变量 `MYLF_LANG` → 默认 `zh-CN`。
+- **两层**：账号默认（跟人走，跨设备）+ 本浏览器临时（界面上 ZH / EN 按钮，会话 Cookie）。
+- 解析顺序：`?lang=` → Cookie → **账号默认** → `Accept-Language` → 环境变量 `MYLF_LANG` → 默认 `zh-CN`。
+- **改默认**：MCP 连接器地址写成 `http://<主机>:3458/mcp/<用户名>?lang=en`，或在工作台地址栏打开一次 `?lang=en`。
 - 分类**以中文名为身份**，英文只是别名：`tx_add({ category:"Dining Out" })` 自动归到已有的「外出美食」而不是新建；两级路径可写 `Food & Drink/Dining Out` 或 `Food & Drink > Dining Out`。
 - `category_add` 可带 `nameEn`；`category_update` 传 `nameEn:""` 表示清空英文名。`category_list` 返回 `nameEn` / `parentNameEn`。
 - 工具名、参数名、枚举值（`INCOME`/`EXPENSE`/`TRANSFER` 等）**两种语言下完全一致**，只有描述文案变化，已按中文 schema 学会调用的模型无需改动。

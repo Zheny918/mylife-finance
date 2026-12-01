@@ -55,7 +55,8 @@ description: 个人财务记账与报表。当用户要记账、报一笔收支�
 
 ## 中英双语（1.3.0 起）
 
-- 界面 / 工具描述 / 错误消息 / 看板随请求语言切换：URL 加 `?lang=en`，或请求头 `Accept-Language: en`，或服务端设 `MYLF_LANG=en`
+- 界面 / 工具描述 / 错误消息 / 看板随请求语言切换：`?lang=en` → Cookie → **账号默认** → `Accept-Language` → 服务端 `MYLF_LANG`
+- **改默认**：连接器地址写成 `.../mcp/<用户名>?lang=en`（一次配置，浏览器打开工作台也默认英文）；工作台右上角 **ZH / EN** 只是本浏览器的临时切换
 - **工具名、参数名、枚举值两种语言下完全一致**（`INCOME` / `EXPENSE` / `TRANSFER`…），只有描述文案变
 - 分类以中文名为身份，英文只是别名；`category_add` 可带 `nameEn`，`category_list` 返回 `nameEn`
 

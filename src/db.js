@@ -39,6 +39,11 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS settings (
   k TEXT PRIMARY KEY, v TEXT
 );
+-- 每用户偏好（目前只有默认语言 lang）：跟账号走，跨设备生效。
+-- 与 Cookie（本浏览器临时选择）是两层，解析顺序见 src/i18n.js 顶部注释。
+CREATE TABLE IF NOT EXISTS user_prefs (
+  user_id TEXT PRIMARY KEY, lang TEXT, updated_at TEXT DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS accounts (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL DEFAULT 'default',
   name TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'OTHER',
@@ -556,6 +561,9 @@ function purgeUserData(userId) {
     }
     const ru = db.prepare('DELETE FROM users WHERE name = ?').run(id);
     counts.users = Number(ru.changes || 0);
+    // 偏好表不在 BUSINESS_TABLES 里（它不算业务数据，也不该进 tenantDataCount），单独清
+    const rp = db.prepare('DELETE FROM user_prefs WHERE user_id = ?').run(id);
+    counts.user_prefs = Number(rp.changes || 0);
     db.exec('COMMIT');
   } catch (e) {
     try {

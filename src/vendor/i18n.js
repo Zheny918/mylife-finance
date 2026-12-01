@@ -49,4 +49,41 @@
 
   // 日期/数字的本地化格式（en 用 en-US，zh 用 zh-CN）
   window.__MYLF_NUM_LOCALE = LANG === 'en' ? 'en-US' : 'zh-CN';
+
+  /* ------------------------------------------------------------ 语言切换按钮
+   *
+   * 语义（和 src/i18n.js 顶部的三层解析对齐）：
+   *   按钮 = **只改当前浏览器**（写会话 Cookie `mylf_lang` 后重载），不动账号默认语言。
+   *   要改「默认」（换设备也生效）就在地址栏用一次 `?lang=en`，或写进 MCP 连接器地址。
+   *
+   * 为什么不在服务端渲染 active 态：模板要在中英两套渲染里保持完全一致（i18n 门禁按结构比对），
+   * 少一处按语言分叉就少一处漏翻的机会。
+   */
+  function wireLangSwitch() {
+    var box = document.getElementById && document.getElementById('langSwitch');
+    if (!box || !box.querySelectorAll) return;
+    var btns = box.querySelectorAll('[data-lang]');
+    for (var i = 0; i < btns.length; i++) {
+      (function (b) {
+        var on = b.getAttribute('data-lang') === LANG;
+        if (on && b.classList) b.classList.add('active');
+        if (!on && b.classList) b.classList.remove('active');
+        if (b.setAttribute) b.setAttribute('aria-current', on ? 'true' : 'false');
+        if (typeof b.addEventListener !== 'function') return;
+        b.addEventListener('click', function () {
+          var to = b.getAttribute('data-lang');
+          // 会话 Cookie（不设 max-age）：关掉浏览器就回到账号默认语言
+          document.cookie = 'mylf_lang=' + encodeURIComponent(to) + '; path=/; samesite=lax';
+          window.location.reload();
+        });
+      })(btns[i]);
+    }
+  }
+
+  // 桩 DOM（测试）里不一定有 addEventListener，别为了一个按钮把整页脚本搞崩
+  if (document.readyState === 'loading' && typeof document.addEventListener === 'function') {
+    document.addEventListener('DOMContentLoaded', wireLangSwitch);
+  } else {
+    wireLangSwitch();
+  }
 })();

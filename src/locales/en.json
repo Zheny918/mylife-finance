@@ -675,5 +675,6 @@
   "英文显示名，可选；内置分类会自动带出": "English display name, optional; built-in categories come with one",
   "修改分类（名称/英文名/类型/图标/颜色/父级）。name 可传中文名或英文名；nameEn 传空字符串可清空英文名。同用户下 名称+类型 不可重复。userId 可选。": "Update a category (name/English name/type/icon/color/parent). name accepts Chinese or English; pass an empty string as nameEn to clear it. The combination of name and type must be unique per user. userId is optional.",
   "英文显示名；传空字符串清空": "English display name; pass an empty string to clear it",
-  "已存在（英文名解析到既有分类）": "Already exists (the English name resolves to the existing category)"
+  "已存在（英文名解析到既有分类）": "Already exists (the English name resolves to the existing category)",
+  "切换语言（仅本浏览器生效）": "Switch language (this browser only)"
 }

@@ -10,6 +10,10 @@
   :root { --bg:#f5f7fa; --card:#fff; --text:#1f2937; --muted:#6b7280; --line:#e5e7eb;
     --accent:#2563eb; --shadow:0 1px 3px rgba(0,0,0,.08); --bad:#dc2626; --ok:#16a34a; }
   * { box-sizing:border-box; }
+  /* 语言切换（ZH / EN）：只改本浏览器、会话级；账号默认语言用 ?lang= 或 MCP 连接地址配 */
+  .langswitch { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--card); }
+  .langswitch button { border:0; background:transparent; color:var(--muted); font:inherit; font-size:12px; padding:4px 9px; cursor:pointer; }
+  .langswitch button.active { background:var(--accent); color:#fff; }
   body { margin:0; background:var(--bg); color:var(--text);
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; font-size:14px; }
   .topbar { display:flex; align-items:center; gap:14px; padding:14px 22px; background:var(--card);
@@ -61,6 +65,7 @@
 <div class="topbar">
   <h1>用户管理</h1>
   <a href="/">← 回工作台</a>
+  <span class="langswitch" id="langSwitch" title="切换语言（仅本浏览器生效）"><button type="button" data-lang="zh-CN">ZH</button><button type="button" data-lang="en">EN</button></span>
   <div class="who" id="who"></div>
 </div>
 <div class="wrap">

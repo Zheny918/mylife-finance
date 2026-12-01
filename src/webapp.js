@@ -41,6 +41,7 @@ const { DATA_DIR, purgeUserData, tenantDataCount } = require('./db');
 const { DASHBOARD_DIR, dashboardPath } = require('./dashboard');
 const T = require('./tools');
 const i18n = require('./i18n');
+const prefs = require('./prefs');
 
 const TEMPLATE = path.join(__dirname, 'workbench-template.html');
 const LOGIN_TPL = path.join(__dirname, 'login-template.html');
@@ -101,7 +102,7 @@ function sendFile(req, res, file, type) {
  * ?lang=xx 时顺便写 Cookie，让后续跳转（如登录后的 /）保持同一语言。
  */
 function sendTemplate(req, res, file, url) {
-  const lang = i18n.fromRequest(req, url);
+  const lang = langOf(req, url);
   const body = i18n.renderHtml(file, lang);
   if (body === null) return false;
   const headers = {
@@ -110,7 +111,8 @@ function sendTemplate(req, res, file, url) {
     'Cache-Control': 'no-store',
     Vary: 'Accept-Language, Cookie',
   };
-  if (url && url.searchParams.get('lang')) headers['Set-Cookie'] = i18n.cookieHeader(lang);
+  if (req.__mylfCookie === 'clear') headers['Set-Cookie'] = i18n.clearCookieHeader();
+  else if (req.__mylfCookie === 'set') headers['Set-Cookie'] = i18n.cookieHeader(lang);
   res.writeHead(200, headers);
   if (req.method === 'HEAD') {
     res.end();
@@ -145,11 +147,38 @@ function redirect(res, to, extra) {
 }
 
 /**
- * 本次请求的语言（?lang= → Cookie → Accept-Language → MYLF_LANG → zh-CN）。
- * 与页面渲染走同一个 i18n.fromRequest，保证「页面是英文、报错是中文」这种割裂不会出现。
+ * 本次请求的最终语言。
+ *
+ * 三层，优先级从高到低：
+ *   1. 地址栏 `?lang=`   —— 用户当下的明确指示。带身份时顺手写进账号默认（user_prefs），
+ *                           并清掉本浏览器 Cookie，做到「配一次、处处生效」。
+ *                           例：MCP 连接器地址写成 `http://host:3458/mcp/admin?lang=en`。
+ *   2. Cookie `mylf_lang` —— 只影响当前浏览器（界面上的 ZH / EN 按钮写它），会话级。
+ *   3. 账号默认 user_prefs → Accept-Language → MYLF_LANG → zh-CN。
+ *
+ * 第 1 层为什么能改默认：用户把语言写在连接地址上，意思就是「我这儿要英文」，
+ * 而不是「这一次要英文」；否则换个浏览器又变回中文，等于配置没生效。
+ */
+function resolveLang(req, url, userId) {
+  const seen = i18n.fromRequestEx(req, url);
+  const lang = prefs.resolve(seen, userId);
+  if (seen.source === 'query') {
+    if (userId) {
+      prefs.setLang(userId, lang);
+      req.__mylfCookie = 'clear'; // 默认已改，浏览器里的旧 Cookie 不该再压着它
+    } else {
+      req.__mylfCookie = 'set'; // 未登录（如登录页）：只能记住到这个浏览器
+    }
+  }
+  return lang;
+}
+
+/**
+ * 本次请求的语言（?lang= → Cookie → 账号默认 → Accept-Language → MYLF_LANG → zh-CN）。
+ * 与页面渲染走同一份结果（handleWeb 里挂在 req 上），保证「页面是英文、报错是中文」这种割裂不会出现。
  */
 function langOf(req, url) {
-  return i18n.fromRequest(req, url);
+  return req.__mylfLang || i18n.fromRequest(req, url);
 }
 
 /** 取一条按当前请求语言渲染的文案 */
@@ -484,6 +513,10 @@ async function handleWeb(req, res, url, opts) {
 
   const me = resolveIdentity(req, url, opts);
   if (me && me.via === 'token') usage.mark(me.userId, 'token');
+
+  // 本次请求的最终语言，算一次挂到 req 上：后面 sendTemplate / json / msg 都读它，
+  // 保证「页面是英文、报错却是中文」这种割裂不会出现。
+  req.__mylfLang = resolveLang(req, url, me && me.userId);
 
   // `?token=` 首登：换发会话 cookie，并把 token 从地址栏去掉
   if (me && me.via === 'token' && req.method === 'GET' && url.searchParams.has('token')) {
