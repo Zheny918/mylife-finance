@@ -103,18 +103,21 @@ All writes go through `/api/*` and reuse the same logic; identity comes only fro
 
 ### 3.1 Screenshots
 
-All screenshots come from a local instance started with `node workbench.js` (sample data, not a real ledger); originals live in [`docs/pic/`](docs/pic/).
+Screenshots come from a local instance running **sample data** (20 transactions, 4 accounts — not a real ledger); originals live in [`docs/pic/`](docs/pic/).
+The **ZH / EN** control at the top right switches the language of this browser only (see §8.1).
 
 | | |
 |---|---|
-| **Home**<br><img src="docs/pic/1.png" width="400"><br>Eight cards (including days and entry counts) + income/expense bars with a balance line + this year / this month expense mix | **Transactions**<br><img src="docs/pic/2.png" width="400"><br>13 columns; "this page / all pages" totals plus pagination and page size |
-| **Reports**<br><img src="docs/pic/3.png" width="400"><br>Six dimensions: income type, expense type, account, member, merchant, project | **New entry**<br><img src="docs/pic/4.png" width="400"><br>Type · date (to the second) → account · amount → level 1/2 category → member / merchant / project / description / tags |
-| **Receivables**<br><img src="docs/pic/5.png" width="400"><br>Outstanding total and status breakdown | **Budgets**<br><img src="docs/pic/6.png" width="400"><br>Yearly and monthly budgets with budget / used / remaining / utilization |
-| **Accounts**<br><img src="docs/pic/7.png" width="400"><br>Card number, note, type filter; editing the balance records an adjustment entry | **Categories**<br><img src="docs/pic/8.png" width="400"><br>Expense and income side by side; top-level rows tinted and collapsed |
-| **Projects**<br><img src="docs/pic/9.png" width="400"><br>Name / icon / colour / start and end dates | **Members**<br><img src="docs/pic/10.png" width="400"><br>Name / phone / email |
-| **Merchants**<br><img src="docs/pic/11.png" width="400"><br>Category from level 1, colour picker | |
+| **Home**<br><img src="docs/pic/1-en.png" width="400"><br>Eight cards (this year's income, expense and net; days tracked; entry count; this month) + a 12-month mixed chart (income/expense bars, balance line) + this year / this month expense mix by top-level category + this month's transactions | **Transactions**<br><img src="docs/pic/2-en.png" width="400"><br>12 columns plus actions; filters for year / type / account / member / merchant / project / level-1 and level-2 category / date range / keyword; "this page" and "all pages" totals plus pagination |
+| **Reports**<br><img src="docs/pic/3-en.png" width="400"><br>Income and expense by type, plus account / member / merchant / project each split into income and expense — ten charts in total (the screenshot shows the first six) | **New entry**<br><img src="docs/pic/4-en.png" width="400"><br>Type · date (to the second) → account · amount → level 1/2 category → member / merchant / project / description / tags; dropdowns sorted by usage frequency |
+| **Receivables**<br><img src="docs/pic/5-en.png" width="400"><br>Outstanding total and status breakdown (pending / partially settled / settled / overdue) | **Budgets**<br><img src="docs/pic/6-en.png" width="400"><br>Yearly and monthly budgets with budget / used / remaining / utilization |
+| **Accounts**<br><img src="docs/pic/7-en.png" width="400"><br>Card number, note, type filter; editing the balance records a balance-adjustment entry | **Categories**<br><img src="docs/pic/8-en.png" width="400"><br>Expense and income side by side; top-level rows tinted and collapsed by default, with duplicate scan and merge on top |
+| **Projects**<br><img src="docs/pic/9-en.png" width="400"><br>Name / icon / colour / start and end dates | **Members**<br><img src="docs/pic/10-en.png" width="400"><br>Name / phone / email |
+| **Merchants**<br><img src="docs/pic/11-en.png" width="400"><br>Category from level 1, colour picker | |
 
-> The reports screenshot was taken during **1.2.3** (one merged chart per dimension back then); **since 1.2.4 each dimension is split into "income" and "expense", ten charts in total**. Interfaces and data structures are unchanged.
+**Chinese UI (the same eleven tabs)**, click for the full image: <a href="docs/pic/1.png">Home</a> · <a href="docs/pic/2.png">Transactions</a> · <a href="docs/pic/3.png">Reports</a> · <a href="docs/pic/4.png">New entry</a> · <a href="docs/pic/5.png">Receivables</a> · <a href="docs/pic/6.png">Budgets</a> · <a href="docs/pic/7.png">Accounts</a> · <a href="docs/pic/8.png">Categories</a> · <a href="docs/pic/9.png">Projects</a> · <a href="docs/pic/10.png">Members</a> · <a href="docs/pic/11.png">Merchants</a>
+
+> In the English UI the **labels are English, but account / category / member names are your data** — and category identity stays Chinese (see §8.2), so legends still contain Chinese names. That is not a translation gap.
 
 ## 4 Excel / CSV import
 
@@ -179,8 +182,8 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/
 |---|---|---|
 | `test-auth.mjs` | 46 | login / session / privilege escalation: `HttpOnly` cookie, forged `x-user-id` ignored, **A's token against `/mcp/B` returns 403**, password change invalidates sessions, disabling cuts all three paths, the last admin cannot be disabled |
 | `test-accounts-v2.mjs` | 42 | forced password change gate, `logout-others`, deleting an account requires an explicit `purge`, tombstones block name reuse, audit log never contains passwords or tokens |
-| `test-webapp-http.mjs` | 31 | `/api/summary`, static assets and path traversal, `/info` requires credentials, dashboard rendering |
-| `e2e-octop-mcp.mjs` | 27 | handshake, 43 tools, bookkeeping round-trip, 137 seeded categories, 403 on privilege escalation, invalid JSON and unknown methods. **Not idempotent** — use a fresh `MYLF_DATA_DIR` every time |
+| `test-webapp-http.mjs` | 36 | `/api/summary`, static assets and path traversal, `/info` requires credentials, dashboard rendering, plus **5 assertions on the two language layers** (`?lang=en` renders English, it also clears the browser cookie, the account default takes over, a cookie can temporarily override the default, and the temporary choice does not change the default) |
+| `e2e-octop-mcp.mjs` | 28 | handshake, 43 tools, bookkeeping round-trip, 137 seeded categories, 403 on privilege escalation, invalid JSON and unknown methods, **`serverInfo.version` matches `package.json`**. **Not idempotent** — use a fresh `MYLF_DATA_DIR` every time |
 | `test-workbench-v2.mjs` | 69 | card number / note, the three balance-adjustment paths, time of day, queries by year / category / keyword, **pagination (nine assertions on page/pageSize/total/pages/sum)**, six-dimension report aggregates, eleven category-name assertions |
 | `test-workbench-dom.mjs` | 78 | no browser needed: stub DOM plus fake fetch/Chart, the template script really runs inside `vm`; 3 charts on Home, mixed chart types, 11 tabs, the date-range control, **pagination and two-row totals**, **reports default to this year**, **ten report charts (each dimension split into income/expense, measure asserted by id)**, **collapsed-by-default categories**, English run with `DOM_LANG=en` |
 | `test-i18n-category.mjs` | 25 | every built-in category has a unique `name_en`; recording with an English name (`Dining Out`) lands on the existing Chinese category instead of creating a duplicate; `parent/child` paths; old databases backfilled; add/update/clear of `nameEn` |
@@ -189,7 +192,7 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/
 | `test-webapp-frontend.mjs` | 20 | extracts `api()` from the template and runs it in `vm`; also a static scan for "headers used before initialisation" (the bug that broke every write in 1.1.4) |
 | `make-test-xlsx.mjs` | 20 | writes xlsx files and reads them back: shared strings, date serials, inlineStr, XML escaping, CSV quoting |
 
-Totals are listed per release in the changelog below. The instance-dependent suites are also re-run against **an instance started directly from the layer extracted out of the image archive**, byte-compared with the workspace sources — proof that the code inside the tar actually runs, not just the source tree.
+**537 items, 0 failures** (the rows above added up; `test-workbench-dom` is counted twice because the Chinese and English passes both run). Of those, the 221 instance-dependent items (46+36+42+28+69) are also re-run against **an instance started directly from the layer extracted out of the image archive**, byte-compared with the workspace sources — proof that the code inside the tar actually runs, not just the source tree.
 
 ## 7 Category hard constraint (since 1.2.2)
 
@@ -236,39 +239,43 @@ Resolution order: **`?lang=` → cookie → account default → `Accept-Language
 
 ### 9.1 Artefacts (`dist/`)
 
-Four versions are retained — **1.2.2 / 1.2.3 / 1.2.4 / 1.3.0**, three files each, 888 MB in total (1.1.x, 1.2.0 and 1.2.1 have been cleaned up):
+Five versions are retained — **1.2.2 / 1.2.3 / 1.2.4 / 1.3.0 / 1.3.1**, three files each, 1110 MB in total (1.1.x, 1.2.0 and 1.2.1 have been cleaned up):
 
 | Version | tar (uncompressed) | tar.gz | Skill zip |
 |---|---|---|---|
-| 1.3.0 (**current, recommended**) | 163.6 MB | 58.5 MB | 7.9 KB |
+| 1.3.1 (**current, recommended**) | 163.6 MB | 58.5 MB | 7.9 KB |
+| 1.3.0 | 163.6 MB | 58.5 MB | 7.9 KB |
 | 1.2.4 | 163.5 MB | 58.5 MB | 7.3 KB |
 | 1.2.3 | 163.5 MB | 58.5 MB | 7.2 KB |
 | 1.2.2 | 163.5 MB | 58.4 MB | 7.1 KB |
 
-sha256 of 1.3.0 (re-checked with `sha256sum` after copying):
+sha256 of 1.3.1 (re-checked with `sha256sum` after copying):
 
 | Artefact | sha256 |
 |---|---|
-| `.tar` | `076fe94ef7b685deddd2e52c7d8ae752561a90aeebada4a31bf4efc9b198a125` |
-| `.tar.gz` | `4c4cdd1f753ccec2fcb14df586b30adc3fd4130526625a7cc729e0567bebda2f` |
+| `.tar` | `9f6324eccfdb2b7d8c32c5af80aa3324a3768e128078b2fe5232beb3a52c79f9` |
+| `.tar.gz` | `58dc81f0db2fd92a21a79be9019faf4e6b7df00fb9f69e6bd57387fa0d113115` |
 | Skill zip | `30af5abbcc0578766963fee9b5a9ee37b41748162e06b5d0dd21b7b745dc4e07` |
+
+> The skill zip is **byte-for-byte identical** to the 1.3.0 one (same sha256): this release only touched the workbench and the code inside the image, while `SKILL.md` and `references/tools.md` stayed as they were. The image tar did change, because `src/` gained two files — `prefs.js` and `version.js` (app layer 25 → 27 files).
 
 ```bash
 node scripts/build-image-tar.mjs --gzip      # produce the image file without Docker → dist/
 node scripts/verify-image-archive.mjs         # structure + byte-for-byte compare against the working tree
 node scripts/pack-octop-skill.mjs             # skill zip → dist/
-docker load -i mylife-finance-mcp_1.3.0-linux-amd64.tar.gz
+docker load -i mylife-finance-mcp_1.3.1-linux-amd64.tar.gz
 ```
 
-GitHub Release: [v1.3.0](https://github.com/Zheny918/mylife-finance/releases/tag/v1.3.0) (following the 1.2.4 convention: release notes and checksums only — the image tar exceeds the repo file limit and is never committed; grab the artifacts from `dist/` on the build machine).
+GitHub Release: [v1.3.1](https://github.com/Zheny918/mylife-finance/releases/tag/v1.3.1) (following the 1.2.4 convention: release notes and checksums only — the image tar exceeds the repo file limit and is never committed; grab the artifacts from `dist/` on the build machine).
 
-sha256 for 1.2.2 / 1.2.3 / 1.2.4, the differences between the archive formats, and the QNAP import steps are in [docs/OCTOP-DEPLOY.en.md §14](docs/OCTOP-DEPLOY.en.md).
+sha256 for 1.2.2 / 1.2.3 / 1.2.4 / 1.3.0, the differences between the archive formats, and the QNAP import steps are in [docs/OCTOP-DEPLOY.en.md §14](docs/OCTOP-DEPLOY.en.md).
 
 ### 9.2 Version history
 
 | Version | In one line |
 |---|---|
-| **1.3.0** | Chinese and English: the workbench UI, MCP tool descriptions, error messages and the generated dashboard can all be served in English (`?lang=en`, cookie, `Accept-Language`, `MYLF_LANG`); categories gained `name_en` (137 built-in English names, `Dining Out` resolves to `外出美食`); docs now ship as `README.en.md` and `docs/OCTOP-DEPLOY.en.md`. **Data and tool names are unchanged**, so a Chinese deployment upgrades invisibly |
+| **1.3.1** | Language now has two layers: the **ZH / EN** button in the top-right of the workbench changes this browser only (session cookie), while **putting `?lang=en` on the MCP connector URL** writes it into the account default (`user_prefs`, so it follows you to another device and survives a container restart). Also fixed `serverInfo.version` to read `package.json` (it still reported `1.0.0` in 1.3.0) and `test-api-import` still sending the long-dead `x-user-id`; eleven screenshots in each language |
+| 1.3.0 | Chinese and English: the workbench UI, MCP tool descriptions, error messages and the generated dashboard can all be served in English (`?lang=en`, cookie, `Accept-Language`, `MYLF_LANG`); categories gained `name_en` (137 built-in English names, `Dining Out` resolves to `外出美食`); docs now ship as `README.en.md` and `docs/OCTOP-DEPLOY.en.md`. **Data and tool names are unchanged**, so a Chinese deployment upgrades invisibly |
 | 1.2.4 | Reports split: each of account / member / merchant / project is split into an "income" and an "expense" pie chart (10 in total), each with a fixed definition instead of switching by "type" |
 | 1.2.3 | Transactions pagination (default 20/page, 20–1000 selectable) + two total rows (this page / all); reports default to the current year; top-level categories collapse with a tinted background |
 | 1.2.2 | Category names globally unique (application layer + import layer + unique index), old databases upgrade smoothly |

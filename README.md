@@ -103,18 +103,21 @@ MCP 是**无状态 HTTP**，账本只有服务端一份 —— 多个客户端�
 
 ### 3.1 界面预览
 
-全部截图取自 `node workbench.js` 起的本地实例（示意数据，非真实账目），原图在 [`docs/pic/`](docs/pic/)。
+截图取自本机实例的**演示数据**（20 笔流水、4 个账户，非真实账目），原图在 [`docs/pic/`](docs/pic/)。
+右上角的 **ZH / EN** 是语言切换（只影响当前浏览器，见 §8.1）。
 
 | | |
 |---|---|
-| **首页**<br><img src="docs/pic/1.png" width="400"><br>八张卡片（含累计天数/明细数）+ 收支双柱/结余折线混合图 + 本年/本月支出占比 | **收支明细**<br><img src="docs/pic/2.png" width="400"><br>13 列明细；底部「本页合计 / 全部合计」两行 + 页码与每页条数 |
-| **报表**<br><img src="docs/pic/3.png" width="400"><br>收入类型 / 支出类型 / 账户 / 成员 / 商家 / 项目 六个维度 | **手工记账**<br><img src="docs/pic/4.png" width="400"><br>类型·日期(到秒) → 账户·金额 → 一二级分类 → 成员/商家/项目/说明/标签 |
-| **应收应付**<br><img src="docs/pic/5.png" width="400"><br>未结清合计 + 状态分布，状态显示为中文 | **预算**<br><img src="docs/pic/6.png" width="400"><br>年/月两级预算，预算额 / 已用 / 剩余 / 使用率 |
-| **账户管理**<br><img src="docs/pic/7.png" width="400"><br>卡号、备注、类别筛选；改余额会补一笔「余额调整」流水 | **分类管理**<br><img src="docs/pic/8.png" width="400"><br>支出/收入左右并排；一级分类带底色并默认折叠 |
+| **首页**<br><img src="docs/pic/1.png" width="400"><br>八张卡片（本年收支与净结余、累计天数、明细数、本月收支）+ 12 个月收支混合图（收入/支出柱 + 结余折线）+ 本年/本月支出一级分类占比 + 本月交易 | **收支明细**<br><img src="docs/pic/2.png" width="400"><br>12 列 + 操作；顶部年份/类型/账户/人员/商家/项目/一二级分类/日期区间/关键词；底部「本页合计 / 全部合计」两行 + 页码与每页条数 |
+| **报表**<br><img src="docs/pic/3.png" width="400"><br>收入类型、支出类型，加上账户/成员/商家/项目各拆「收入统计」「支出统计」，共 10 张（截图截到前 6 张） | **手工记账**<br><img src="docs/pic/4.png" width="400"><br>类型·日期(到秒) → 账户·金额 → 一二级分类 → 成员/商家/项目/说明/标签；下拉按使用频次排序 |
+| **应收应付**<br><img src="docs/pic/5.png" width="400"><br>未结清合计 + 状态分布（待结清 / 部分结清 / 已结清 / 已逾期） | **预算**<br><img src="docs/pic/6.png" width="400"><br>年/月两级预算，预算额 / 已用 / 剩余 / 使用率 |
+| **账户管理**<br><img src="docs/pic/7.png" width="400"><br>卡号、备注、类别筛选；改余额会补一笔「余额调整」流水 | **分类管理**<br><img src="docs/pic/8.png" width="400"><br>支出/收入左右并排；一级分类带底色并默认折叠，顶部查重/合并 |
 | **项目管理**<br><img src="docs/pic/9.png" width="400"><br>名称/图标/颜色/起止时间 | **人员（成员）**<br><img src="docs/pic/10.png" width="400"><br>姓名/电话/邮箱 |
 | **商家**<br><img src="docs/pic/11.png" width="400"><br>分类取一级分类，颜色用取色器 | |
 
-> 报表那张截图拍于 **1.2.3**（当时账户/成员/商家/项目各一张合并图）；**1.2.4 起每个维度拆成「收入统计」「支出统计」两张，共 10 张**，界面以外的接口与数据结构没变。
+**英文界面（同样 11 个页签）**，点开看原图：<a href="docs/pic/1-en.png">首页</a> · <a href="docs/pic/2-en.png">收支明细</a> · <a href="docs/pic/3-en.png">报表</a> · <a href="docs/pic/4-en.png">手工记账</a> · <a href="docs/pic/5-en.png">应收应付</a> · <a href="docs/pic/6-en.png">预算</a> · <a href="docs/pic/7-en.png">账户管理</a> · <a href="docs/pic/8-en.png">分类管理</a> · <a href="docs/pic/9-en.png">项目管理</a> · <a href="docs/pic/10-en.png">人员</a> · <a href="docs/pic/11-en.png">商家</a>
+
+> 英文界面里，**界面文案是英文，账户名/分类名/成员名仍是数据本身**（中文名是分类的身份，见 §8.2），所以图例里还能看到中文 —— 这不是漏翻。
 
 ## 4 Excel / CSV 导入
 
@@ -179,8 +182,8 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/
 |---|---|---|
 | `test-auth.mjs` | 46 | 登录/会话/越权：`HttpOnly` Cookie、伪造 `x-user-id` 无效、**A 的 token 打 `/mcp/B` 403**、改密即失效、停用三路全断、最后一个管理员不可停用 |
 | `test-accounts-v2.mjs` | 42 | 待改密闸门、`logout-others`、删号必须显式 `purge`、留墓碑且同名重建被拒、审计不含密码/token |
-| `test-webapp-http.mjs` | 31 | `/api/summary`、静态资源与路径穿越、`/info` 需凭据、看板出图 |
-| `e2e-octop-mcp.mjs` | 27 | 握手、43 工具、记账链路、137 分类播种、越权 403、非法 JSON/未知方法。**不幂等**，每次用全新 `MYLF_DATA_DIR` |
+| `test-webapp-http.mjs` | 36 | `/api/summary`、静态资源与路径穿越、`/info` 需凭据、看板出图，加**语言两层语义 5 条**（`?lang=en` 出英文、顺手清浏览器 Cookie、账号默认接班、Cookie 临时压住默认、临时选择不改默认） |
+| `e2e-octop-mcp.mjs` | 28 | 握手、43 工具、记账链路、137 分类播种、越权 403、非法 JSON/未知方法、**`serverInfo.version` 跟 `package.json` 一致**。**不幂等**，每次用全新 `MYLF_DATA_DIR` |
 | `test-workbench-v2.mjs` | 69 | 卡号/备注、余额调整三条路径、时分秒、按年/分类/关键词查询、**分页（page/pageSize/total/pages/sum 九条）**、六维报表聚合、分类同名校验 11 条 |
 | `test-workbench-dom.mjs` | 78 | 不需要浏览器：桩 DOM + 假 fetch/Chart，在 `vm` 里真跑模板脚本；首页 3 张图、混合图类型、11 页签、日期区间控件、**分页条与两行合计**、**报表默认今年**、**报表十张图（四维度各拆收入/支出、按 id 认领取数口径）**、**分类默认折叠与展开**；`DOM_LANG=en` 再跑一遍英文 |
 | `test-i18n-category.mjs` | 25 | 内置分类英文名齐全且唯一；用英文名记账（`Dining Out`）落到既有中文分类而不是新建；`一级/二级` 路径；老库自动回填；`nameEn` 的增/改/清空 |
@@ -189,7 +192,7 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/
 | `test-webapp-frontend.mjs` | 20 | 从模板里抠出 `api()` 在 `vm` 里跑；另含「`headers` 未初始化」静态扫描（1.1.4 那个写入全挂的 bug 就是它守住的） |
 | `make-test-xlsx.mjs` | 20 | 自建 xlsx 后回读：共享字符串、日期序列号、inlineStr、XML 转义、CSV 引号 |
 
-合计 **486 项 0 失败**（其中 `test-workbench-dom` 中英各 78 项、按两遍计 156；`make-test-xlsx` 的 20 项自检单独跑）。其中需起实例的 215 项（46+31+42+27+69）在「**从镜像归档解出应用层直接 `node server-http.js`**」的实例上重跑同样全过，且与工作区源码逐字节比对一致 —— 证明打进 tar 的代码能跑，不只是源码树能跑。前端两套还会从该实例真实返回的 HTML 里再抠一次脚本执行。
+合计 **537 项 0 失败**（上表逐项相加；`test-workbench-dom` 中英各跑一遍，两遍都计入）。其中需起实例的 221 项（46+36+42+28+69）在「**从镜像归档解出应用层直接 `node server-http.js`**」的实例上重跑同样全过，且与工作区源码逐字节比对一致 —— 证明打进 tar 的代码能跑，不只是源码树能跑。前端两套还会从该实例真实返回的 HTML 里再抠一次脚本执行。
 
 ## 7 分类硬约束（1.2.2 起）
 
@@ -236,39 +239,43 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/
 
 ### 9.1 产物（`dist/`）
 
-现保留 **1.2.2 / 1.2.3 / 1.2.4 / 1.3.0** 各三件，共 888 MB（1.1.x、1.2.0、1.2.1 已清理）：
+现保留 **1.2.2 / 1.2.3 / 1.2.4 / 1.3.0 / 1.3.1** 各三件，共 1110 MB（1.1.x、1.2.0、1.2.1 已清理）：
 
 | 版本 | tar（未压缩） | tar.gz | 技能 zip |
 |---|---|---|---|
-| 1.3.0（**当前，推荐**） | 163.6 MB | 58.5 MB | 7.9 KB |
+| 1.3.1（**当前，推荐**） | 163.6 MB | 58.5 MB | 7.9 KB |
+| 1.3.0 | 163.6 MB | 58.5 MB | 7.9 KB |
 | 1.2.4 | 163.5 MB | 58.5 MB | 7.3 KB |
 | 1.2.3 | 163.5 MB | 58.5 MB | 7.2 KB |
 | 1.2.2 | 163.5 MB | 58.4 MB | 7.1 KB |
 
-1.3.0 的 sha256（搬运后 `sha256sum` 复核）：
+1.3.1 的 sha256（搬运后 `sha256sum` 复核）：
 
 | 产物 | sha256 |
 |---|---|
-| `.tar` | `076fe94ef7b685deddd2e52c7d8ae752561a90aeebada4a31bf4efc9b198a125` |
-| `.tar.gz` | `4c4cdd1f753ccec2fcb14df586b30adc3fd4130526625a7cc729e0567bebda2f` |
+| `.tar` | `9f6324eccfdb2b7d8c32c5af80aa3324a3768e128078b2fe5232beb3a52c79f9` |
+| `.tar.gz` | `58dc81f0db2fd92a21a79be9019faf4e6b7df00fb9f69e6bd57387fa0d113115` |
 | 技能 zip | `30af5abbcc0578766963fee9b5a9ee37b41748162e06b5d0dd21b7b745dc4e07` |
+
+> 技能 zip 与 1.3.0 的**逐字节相同**（sha256 一样）：这一版只动了工作台与镜像里的代码，`SKILL.md` 与 `references/tools.md` 没改。镜像 tar 变了，因为 `src/` 多出 `prefs.js`、`version.js` 两个文件（应用层 25 → 27 个文件）。
 
 ```bash
 node scripts/build-image-tar.mjs --gzip      # 无 Docker 也能出镜像文件 → dist/
 node scripts/verify-image-archive.mjs         # 结构 + 与工作区源码逐字节比对
 node scripts/pack-octop-skill.mjs             # 技能 zip → dist/
-docker load -i mylife-finance-mcp_1.3.0-linux-amd64.tar.gz
+docker load -i mylife-finance-mcp_1.3.1-linux-amd64.tar.gz
 ```
 
-对应 GitHub Release：[v1.3.0](https://github.com/Zheny918/mylife-finance/releases/tag/v1.3.0)（沿用 1.2.4 起的做法：只发版本说明与校验值，镜像 tar 体积超限不入库，产物从打包机 `dist/` 取）。
+对应 GitHub Release：[v1.3.1](https://github.com/Zheny918/mylife-finance/releases/tag/v1.3.1)（沿用 1.2.4 起的做法：只发版本说明与校验值，镜像 tar 体积超限不入库，产物从打包机 `dist/` 取）。
 
-1.2.2 / 1.2.3 / 1.2.4 的 sha256、归档格式差异、QNAP 导入步骤见 [docs/OCTOP-DEPLOY.md §14](docs/OCTOP-DEPLOY.md)。
+1.2.2 / 1.2.3 / 1.2.4 / 1.3.0 的 sha256、归档格式差异、QNAP 导入步骤见 [docs/OCTOP-DEPLOY.md §14](docs/OCTOP-DEPLOY.md)。
 
 ### 9.2 版本历史
 
 | 版本 | 一句话 |
 |---|---|
-| **1.3.0** | 中英双语：界面 / MCP 工具描述 / 错误消息 / 看板全部支持英文（`?lang=en`、Cookie、`Accept-Language`、`MYLF_LANG`）；分类新增 `name_en`（137 个内置分类带英文名，`Dining Out` 直接认成「外出美食」）；文档出英文版 `README.en.md`、`docs/OCTOP-DEPLOY.en.md`。**数据与工具名零变化**，中文环境升级无感 |
+| **1.3.1** | 语言分两层：工作台右上角 **ZH / EN** 按钮只改本浏览器（会话 Cookie），**把 `?lang=en` 写在 MCP 连接器地址上**则写进账号默认（`user_prefs` 表，换设备/重启容器都跟着走）；顺手修 `serverInfo.version` 读 `package.json`（以前发到 1.3.0 仍报 `1.0.0`）与 `test-api-import` 还在发早已失效的 `x-user-id`；中英截图各 11 张 |
+| 1.3.0 | 中英双语：界面 / MCP 工具描述 / 错误消息 / 看板全部支持英文（`?lang=en`、Cookie、`Accept-Language`、`MYLF_LANG`）；分类新增 `name_en`（137 个内置分类带英文名，`Dining Out` 直接认成「外出美食」）；文档出英文版 `README.en.md`、`docs/OCTOP-DEPLOY.en.md`。**数据与工具名零变化**，中文环境升级无感 |
 | 1.2.4 | 报表页拆分：账户 / 成员 / 商家 / 项目 四个维度各拆成「收入统计」「支出统计」两张饼图（共 10 张），每张口径固定，不再随「类型」换算法 |
 | 1.2.3 | 收支明细分页（默认 20/页，可选 20–1000）+ 本页/全部两行合计；报表默认今年；分类一级折叠带底色 |
 | 1.2.2 | 分类名全局唯一（应用层 + 导入层 + 唯一索引三层），老库平滑升级 |
