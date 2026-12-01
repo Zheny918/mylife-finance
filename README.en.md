@@ -207,11 +207,30 @@ Within one user (tenant) and one income/expense type, **category names are globa
 
 The workbench UI, every MCP tool description, all error messages and the generated dashboard can be served in **Chinese or English**.
 
-- **Choosing a language**: `?lang=en` → cookie `mylf_lang` → `Accept-Language` → environment variable `MYLF_LANG` → `zh-CN`. `?lang=` also writes the cookie, so the choice sticks after login. Pages send `Vary: Accept-Language, Cookie`.
+### 8.1 Default language vs a temporary switch
+
+Language has two layers — an **account default** and a **per-browser override** — and they never fight each other:
+
+| Layer | How to set it | Scope | Priority |
+|---|---|---|---|
+| Temporary | the **ZH / EN** button in the workbench header (writes the session cookie `mylf_lang`) | this browser only; closing the browser returns to the default | high |
+| Default | open `?lang=en` once in the address bar, or configure the MCP connector URL as `http://<host>:3458/mcp/<user>?lang=en` | follows the account — survives a new browser, a new device, a container restart (stored in `user_prefs`) | medium |
+| Fallback | `Accept-Language` → `MYLF_LANG` → `zh-CN` | global | low |
+
+Resolution order: **`?lang=` → cookie → account default → `Accept-Language` → `MYLF_LANG` → `zh-CN`**.
+
+- **Why `?lang=` changes the default**: when it is written into a connector URL, the meaning is clearly "this side wants English", not "English just this once" — otherwise the next browser would silently go back to Chinese, i.e. the configuration would not have taken effect. So an authenticated `?lang=` is stored as the account default and **clears** this browser's language cookie, so a stale value cannot shadow the new default.
+- **Why the button only changes this browser**: sometimes you want to peek at the other language without touching the default. The cookie is **session-scoped** (no `Max-Age`), so closing the browser returns to the default instead of silently becoming one.
+- **A forged request cannot change someone else's default**: `POST /mcp/someone-else?lang=en` with your credentials gets a 403, and the write happens only **after** authorisation.
+- Pages send `Vary: Accept-Language, Cookie`.
+
+### 8.2 Further details
+
 - **msgid = the Chinese text** (gettext style). With `zh-CN` every `t()` returns its input, so an existing deployment sees no change at all; there is no separate key namespace to drift.
 - **Categories keep Chinese names as their identity**; `name_en` is an extra nullable column with 137 built-in English names. `tx_add({category: "Dining Out"})` resolves to the existing `外出美食` instead of creating a second category, and `Food & Drink/Dining Out` builds the two-level path. Same-type English names are unique (partial unique index), and old databases are backfilled on startup.
 - **Tool metadata is translated at request time**: `tools/list` renders descriptions in the request language while `name` / `type` / `enum` / `required` stay byte-identical, so a model that learned the schema in Chinese keeps working in English.
 - **Errors carry a msgid, not a sentence**: handlers throw `err('未找到交易 {id}', { id })`, and the boundary (`webapp.js`, the MCP JSON-RPC layer) renders it in the request language. Logs, audits and existing tests keep seeing Chinese.
+- **The dashboard is a snapshot**: the language of `dashboard.html` is the language at the moment it was generated; switching later does not redraw it — call `dashboard_build` again with `?lang=en` for an English copy.
 
 ## 9 Artefacts and versions
 
@@ -221,7 +240,7 @@ Four versions are retained — **1.2.2 / 1.2.3 / 1.2.4 / 1.3.0**, three files ea
 
 | Version | tar (uncompressed) | tar.gz | Skill zip |
 |---|---|---|---|
-| 1.3.0 (**current, recommended**) | 163.6 MB | 58.5 MB | 7.8 KB |
+| 1.3.0 (**current, recommended**) | 163.6 MB | 58.5 MB | 7.9 KB |
 | 1.2.4 | 163.5 MB | 58.5 MB | 7.3 KB |
 | 1.2.3 | 163.5 MB | 58.5 MB | 7.2 KB |
 | 1.2.2 | 163.5 MB | 58.4 MB | 7.1 KB |
@@ -232,7 +251,7 @@ sha256 of 1.3.0 (re-checked with `sha256sum` after copying):
 |---|---|
 | `.tar` | `076fe94ef7b685deddd2e52c7d8ae752561a90aeebada4a31bf4efc9b198a125` |
 | `.tar.gz` | `4c4cdd1f753ccec2fcb14df586b30adc3fd4130526625a7cc729e0567bebda2f` |
-| Skill zip | `94a9c1a6b27d93746f550d533ab6552960af6f7289d54290be5e89fae94e7160` |
+| Skill zip | `30af5abbcc0578766963fee9b5a9ee37b41748162e06b5d0dd21b7b745dc4e07` |
 
 ```bash
 node scripts/build-image-tar.mjs --gzip      # produce the image file without Docker → dist/
@@ -294,6 +313,7 @@ mylife-finance-skill/
 └── src/
     ├── db.js                    # schema + old-database migration + WAL + 137 seeded categories
     ├── i18n.js                  # server-side translations (msgid = Chinese source text)
+    ├── prefs.js                 # per-user default language (user_prefs table)
     ├── locales/{zh-CN,en}.json  # dictionaries
     ├── vendor/i18n.js           # browser-side T() (loaded before every page script)
     ├── tools.js                 # all tool implementations (userId isolation, CRUD for every entity)
@@ -306,5 +326,6 @@ mylife-finance-skill/
     ├── usage.js                 # usage footprint (last login / last token use, with IP)
     ├── cli.js                   # user-management CLI
     ├── dashboard.js             # dashboard aggregation
+    ├── version.js               # single source of the version (root package.json)
     └── *-template.html          # workbench / login / account / admin / dashboard templates
 ```

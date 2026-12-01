@@ -268,6 +268,20 @@ unzip -o mylife-finance-skill-1.3.0.zip -d /data/.octop/agents/main/skills/
 保存后挂到 Agent「main」，并确认技能已启用：`octop skills list --agent main`。
 （走 `docker exec` 进容器调 `octop skills` 时，需要服务在运行。）
 
+**要用英文，在 URL 后面加 `?lang=en`**：
+
+```
+http://mylife-finance-mcp.internal:3458/mcp/alice?lang=en
+```
+
+这条参数会**写进这个用户的账号默认语言**（`user_prefs` 表），之后：
+
+- 该 Agent 的 `tools/list` 描述、报错文案都是英文；
+- 这个人用浏览器打开工作台（`http://<主机>:3458/`）**默认也是英文** —— 换设备、换浏览器、重启容器都一样；
+- 想临时看回中文：工作台右上角点 **ZH**（只影响当前浏览器，关掉浏览器即恢复默认）。
+- 反向同理：`?lang=zh-CN` 把默认改回中文。
+- 写默认发生在**鉴权通过之后**，所以拿自己的令牌去打 `/mcp/别人?lang=en` 只会拿到 403，改不动别人的默认语言。
+
 ### 5.1 ★ 填容器名会报「必须使用 HTTPS」
 
 连接器校验器对 `http://` 只放行三类主机：**私网 IP 字面量**（10./172.16-31./192.168./127.）、`localhost`、以 **`.local` / `.internal` / `*.docker.internal`** 结尾的名字。`mylife-finance-mcp` 不属于任何一类，于是报：
@@ -736,7 +750,7 @@ node scripts/verify-image-archive.mjs      # 默认查 dist/ 下当前版本的 
 |---|---|---|---|
 | **1.3.0** | `.tar` | 163.6 MB | `076fe94ef7b685deddd2e52c7d8ae752561a90aeebada4a31bf4efc9b198a125` |
 | **1.3.0** | `.tar.gz` | 58.5 MB | `4c4cdd1f753ccec2fcb14df586b30adc3fd4130526625a7cc729e0567bebda2f` |
-| **1.3.0** | 技能 zip | 7.8 KB | `94a9c1a6b27d93746f550d533ab6552960af6f7289d54290be5e89fae94e7160` |
+| **1.3.0** | 技能 zip | 7.9 KB | `30af5abbcc0578766963fee9b5a9ee37b41748162e06b5d0dd21b7b745dc4e07` |
 | 1.2.4 | `.tar` | 163.5 MB | `d1cdd7f4e2ecc590a7a80af2d2286fede722549b10b52d085b2d855bf2ec42a0` |
 | 1.2.4 | `.tar.gz` | 58.5 MB | `016e446f657f0ff83294c56f64d5a405ba997c55a29d44dc5d85b771bffa749c` |
 | 1.2.4 | 技能 zip | 7.3 KB | `bcfaf3ef9ea60320b3b70ced42f89053dd813d7f891d51fcacc0afd8b5235d9b` |

@@ -207,11 +207,30 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/
 
 工作台界面、每个 MCP 工具的描述、所有错误消息、生成的看板，都能用**中文或英文**输出。
 
-- **怎么选语言**：`?lang=en` → Cookie `mylf_lang` → `Accept-Language` → 环境变量 `MYLF_LANG` → `zh-CN`。`?lang=` 会顺手写 Cookie，登录后不会掉；页面统一发 `Vary: Accept-Language, Cookie`。
+### 8.1 默认语言与临时切换（两层）
+
+语言分**账号默认**和**本浏览器临时**两层，互不打架：
+
+| 层 | 怎么设 | 影响范围 | 优先级 |
+|---|---|---|---|
+| 临时 | 工作台右上角的 **ZH / EN** 按钮（写会话 Cookie `mylf_lang`） | 只这个浏览器，关掉浏览器就回到默认 | 高 |
+| 默认 | 地址栏打开一次 `?lang=en`；或把 MCP 连接器地址写成 `http://<主机>:3458/mcp/<用户名>?lang=en` | 跟账号走，换浏览器/换设备/重启容器都生效（存 `user_prefs` 表） | 中 |
+| 兜底 | `Accept-Language` → 环境变量 `MYLF_LANG` → `zh-CN` | 全局 | 低 |
+
+解析顺序：**`?lang=` → Cookie → 账号默认 → `Accept-Language` → `MYLF_LANG` → `zh-CN`**。
+
+- 为什么 `?lang=` 会改默认：这句话写在连接地址上，意思显然是「我这儿要用英文」，不是「这一次要用英文」—— 否则换个浏览器又变回中文，等于配置没生效。所以带身份的 `?lang=` 会写进账号默认，并**清掉**本浏览器的语言 Cookie（不让旧值压住新默认）。
+- 为什么按钮只改本浏览器：想按语言看一眼界面、但不想动别人/别的设备，就得有个不动默认的入口。Cookie 是**会话级**（不设 `Max-Age`），关掉浏览器自然回到默认，不会变成「改了默认却不知道」。
+- 越权不会改到别人：`POST /mcp/别人?lang=en` 用你的凭据会被 403 拦下，**写默认发生在鉴权之后**。
+- 页面统一发 `Vary: Accept-Language, Cookie`。
+
+### 8.2 其他
+
 - **msgid 就是中文原文**（gettext 风格）。`zh-CN` 下 `t()` 原样返回，存量部署升级后界面**零变化**，也不存在另建一套 key 再漂移的问题。
 - **分类仍以中文名为身份**，`name_en` 只是可空的附加列，137 个内置分类带英文名。`tx_add({category:"Dining Out"})` 会归到已有的「外出美食」而不是新建一个；`Food & Drink/Dining Out` 可写整条两级路径。同类型英文名唯一（部分唯一索引），老库启动时自动回填。
 - **工具元数据按请求即时渲染**：`tools/list` 按请求语言出描述，而 `name` / `type` / `enum` / `required` **逐字节不变**，按中文 schema 学会的模型换到英文照样能调。
 - **错误消息带 msgid 而非成品句子**：handler 里 `throw err('未找到交易 {id}', { id })`，由边界（`webapp.js` 与 MCP JSON-RPC 层）按请求语言渲染；日志、审计和既有测试看到的仍是中文。
+- **看板是快照**：`dashboard.html` 的语言 = 生成它那一刻的语言，之后改语言不会重画；要英文看板就用 `?lang=en` 重新调一次 `dashboard_build`。
 
 ## 9 产物与版本
 
@@ -221,7 +240,7 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/
 
 | 版本 | tar（未压缩） | tar.gz | 技能 zip |
 |---|---|---|---|
-| 1.3.0（**当前，推荐**） | 163.6 MB | 58.5 MB | 7.8 KB |
+| 1.3.0（**当前，推荐**） | 163.6 MB | 58.5 MB | 7.9 KB |
 | 1.2.4 | 163.5 MB | 58.5 MB | 7.3 KB |
 | 1.2.3 | 163.5 MB | 58.5 MB | 7.2 KB |
 | 1.2.2 | 163.5 MB | 58.4 MB | 7.1 KB |
@@ -232,7 +251,7 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/
 |---|---|
 | `.tar` | `076fe94ef7b685deddd2e52c7d8ae752561a90aeebada4a31bf4efc9b198a125` |
 | `.tar.gz` | `4c4cdd1f753ccec2fcb14df586b30adc3fd4130526625a7cc729e0567bebda2f` |
-| 技能 zip | `94a9c1a6b27d93746f550d533ab6552960af6f7289d54290be5e89fae94e7160` |
+| 技能 zip | `30af5abbcc0578766963fee9b5a9ee37b41748162e06b5d0dd21b7b745dc4e07` |
 
 ```bash
 node scripts/build-image-tar.mjs --gzip      # 无 Docker 也能出镜像文件 → dist/
@@ -294,6 +313,7 @@ mylife-finance-skill/
 └── src/
     ├── db.js                    # 建表 + 旧库迁移 + WAL + 137 分类种子（含英文名）
     ├── i18n.js                  # 服务端翻译（msgid = 中文原文）
+    ├── prefs.js                 # 每用户默认语言（user_prefs 表）
     ├── locales/{zh-CN,en}.json  # 双语字典
     ├── vendor/i18n.js           # 浏览器端 T()（页面脚本之前加载）
     ├── tools.js                 # 全部工具实现（含 userId 隔离与全实体 CRUD）
@@ -306,5 +326,6 @@ mylife-finance-skill/
     ├── usage.js                 # 使用痕迹（最后登录 / 最后用 token 的时间与 IP）
     ├── cli.js                   # 用户管理 CLI
     ├── dashboard.js             # 看板数据聚合
+    ├── version.js               # 版本号唯一来源（读根 package.json）
     └── *-template.html          # 工作台 / 登录 / 账号 / 管理 / 看板模板
 ```

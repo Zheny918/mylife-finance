@@ -268,6 +268,20 @@ Console → **Connectors** → add a custom MCP:
 After saving, attach it to the "main" agent and confirm the skill is enabled: `octop skills list --agent main`.
 (When calling `octop skills` inside the container via `docker exec`, the service must be running.)
 
+**For English, append `?lang=en` to the URL**:
+
+```
+http://mylife-finance-mcp.internal:3458/mcp/alice?lang=en
+```
+
+That parameter is **stored as this user's account default language** (the `user_prefs` table), so from then on:
+
+- `tools/list` descriptions and error messages for this agent come back in English;
+- when this person opens the workbench in a browser (`http://<host>:3458/`) it is **English by default** — across devices, browsers and container restarts;
+- to peek back at Chinese, click **ZH** in the workbench header (this browser only; closing the browser restores the default);
+- the reverse works too: `?lang=zh-CN` switches the default back to Chinese;
+- the write happens **after** authorisation, so hitting `/mcp/someone-else?lang=en` with your own token only returns 403 and cannot change anyone else's default.
+
 ### 5.1 ★ Entering the container name reports "HTTPS is required"
 
 For `http://` the connector validator only allows three kinds of hosts: **private IP literals** (10./172.16-31./192.168./127.), `localhost`, and names ending in **`.local` / `.internal` / `*.docker.internal`**. `mylife-finance-mcp` is none of these, so it reports:
@@ -737,7 +751,7 @@ No Docker required, it does four things: confirm it is a valid Docker Archive; t
 |---|---|---|---|
 | **1.3.0** | `.tar` | 163.6 MB | `076fe94ef7b685deddd2e52c7d8ae752561a90aeebada4a31bf4efc9b198a125` |
 | **1.3.0** | `.tar.gz` | 58.5 MB | `4c4cdd1f753ccec2fcb14df586b30adc3fd4130526625a7cc729e0567bebda2f` |
-| **1.3.0** | skill zip | 7.8 KB | `94a9c1a6b27d93746f550d533ab6552960af6f7289d54290be5e89fae94e7160` |
+| **1.3.0** | skill zip | 7.9 KB | `30af5abbcc0578766963fee9b5a9ee37b41748162e06b5d0dd21b7b745dc4e07` |
 | 1.2.4 | `.tar` | 163.5 MB | `d1cdd7f4e2ecc590a7a80af2d2286fede722549b10b52d085b2d855bf2ec42a0` |
 | 1.2.4 | `.tar.gz` | 58.5 MB | `016e446f657f0ff83294c56f64d5a405ba997c55a29d44dc5d85b771bffa749c` |
 | 1.2.4 | skill zip | 7.3 KB | `bcfaf3ef9ea60320b3b70ced42f89053dd813d7f891d51fcacc0afd8b5235d9b` |
