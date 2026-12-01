@@ -241,6 +241,8 @@ node scripts/pack-octop-skill.mjs             # skill zip → dist/
 docker load -i mylife-finance-mcp_1.3.0-linux-amd64.tar.gz
 ```
 
+GitHub Release: [v1.3.0](https://github.com/Zheny918/mylife-finance/releases/tag/v1.3.0) (following the 1.2.4 convention: release notes and checksums only — the image tar exceeds the repo file limit and is never committed; grab the artifacts from `dist/` on the build machine).
+
 sha256 for 1.2.2 / 1.2.3 / 1.2.4, the differences between the archive formats, and the QNAP import steps are in [docs/OCTOP-DEPLOY.en.md §14](docs/OCTOP-DEPLOY.en.md).
 
 ### 9.2 Version history
@@ -300,6 +302,8 @@ mylife-finance-skill/
     ├── api.js                   # workbench REST routes
     ├── webapp.js                # static pages + login/admin routes
     ├── accounts.js              # accounts / sessions / per-user tokens
+    ├── audit.js                 # audit log (NDJSON: who, when, from which IP, did what)
+    ├── usage.js                 # usage footprint (last login / last token use, with IP)
     ├── cli.js                   # user-management CLI
     ├── dashboard.js             # dashboard aggregation
     └── *-template.html          # workbench / login / account / admin / dashboard templates

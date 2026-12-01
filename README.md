@@ -241,6 +241,8 @@ node scripts/pack-octop-skill.mjs             # 技能 zip → dist/
 docker load -i mylife-finance-mcp_1.3.0-linux-amd64.tar.gz
 ```
 
+对应 GitHub Release：[v1.3.0](https://github.com/Zheny918/mylife-finance/releases/tag/v1.3.0)（沿用 1.2.4 起的做法：只发版本说明与校验值，镜像 tar 体积超限不入库，产物从打包机 `dist/` 取）。
+
 1.2.2 / 1.2.3 / 1.2.4 的 sha256、归档格式差异、QNAP 导入步骤见 [docs/OCTOP-DEPLOY.md §14](docs/OCTOP-DEPLOY.md)。
 
 ### 9.2 版本历史
@@ -300,6 +302,8 @@ mylife-finance-skill/
     ├── api.js                   # 工作台 REST 路由
     ├── webapp.js                # 静态页 + 登录/管理路由
     ├── accounts.js              # 账号 / 会话 / 每用户 token
+    ├── audit.js                 # 审计日志（NDJSON：谁、何时、从哪个 IP、做了什么）
+    ├── usage.js                 # 使用痕迹（最后登录 / 最后用 token 的时间与 IP）
     ├── cli.js                   # 用户管理 CLI
     ├── dashboard.js             # 看板数据聚合
     └── *-template.html          # 工作台 / 登录 / 账号 / 管理 / 看板模板
