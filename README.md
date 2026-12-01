@@ -239,15 +239,13 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/
 
 ### 9.1 产物（`dist/`）
 
-现保留 **1.2.2 / 1.2.3 / 1.2.4 / 1.3.0 / 1.3.1** 各三件，共 1110 MB（1.1.x、1.2.0、1.2.1 已清理）：
+现保留 **1.2.4 / 1.3.0 / 1.3.1** 各三件，共 666 MB（1.1.x 到 1.2.3 已清理）：
 
 | 版本 | tar（未压缩） | tar.gz | 技能 zip |
 |---|---|---|---|
 | 1.3.1（**当前，推荐**） | 163.6 MB | 58.5 MB | 7.9 KB |
 | 1.3.0 | 163.6 MB | 58.5 MB | 7.9 KB |
 | 1.2.4 | 163.5 MB | 58.5 MB | 7.3 KB |
-| 1.2.3 | 163.5 MB | 58.5 MB | 7.2 KB |
-| 1.2.2 | 163.5 MB | 58.4 MB | 7.1 KB |
 
 1.3.1 的 sha256（搬运后 `sha256sum` 复核）：
 
@@ -268,7 +266,7 @@ docker load -i mylife-finance-mcp_1.3.1-linux-amd64.tar.gz
 
 对应 GitHub Release：[v1.3.1](https://github.com/Zheny918/mylife-finance/releases/tag/v1.3.1)（沿用 1.2.4 起的做法：只发版本说明与校验值，镜像 tar 体积超限不入库，产物从打包机 `dist/` 取）。
 
-1.2.2 / 1.2.3 / 1.2.4 / 1.3.0 的 sha256、归档格式差异、QNAP 导入步骤见 [docs/OCTOP-DEPLOY.md §14](docs/OCTOP-DEPLOY.md)。
+1.2.4 / 1.3.0 的 sha256、归档格式差异、QNAP 导入步骤见 [docs/OCTOP-DEPLOY.md §14](docs/OCTOP-DEPLOY.md)（1.2.2、1.2.3 的产物已删，校验值仍留在那张表里备查）。
 
 ### 9.2 版本历史
 
@@ -311,10 +309,10 @@ mylife-finance-skill/
 ├── README.md / README.en.md     # 中文 / 英文说明
 ├── docs/OCTOP-DEPLOY.md         # 部署 / 隔离 / 排障完整指南
 ├── docs/OCTOP-DEPLOY.en.md      # 同上，英文版
-├── docs/pic/                    # 界面截图（README §3.1 引用）
+├── docs/pic/                    # 界面截图（README §3.1 引用；调色板压缩，9.9MB→2.2MB）
 ├── docs/archive/                # 精简前的原版文档（v1.2.2）
 ├── octop-skill/                 # Octop 技能包源（打包进 dist/*.zip）
-├── scripts/                     # 打包 / 出镜像 / 9 套测试 / 重置数据 / i18n 门禁
+├── scripts/                     # 打包 / 出镜像 / 9 套测试 / 重置数据 / i18n 门禁 / 截图压缩
 ├── fixtures/                    # 导入示例与测试文件
 ├── dist/                        # 打包产物
 └── src/

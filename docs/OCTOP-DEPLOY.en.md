@@ -746,7 +746,7 @@ No Docker required, it does four things: confirm it is a valid Docker Archive; t
 
 ### 14.4 Artifact list and checksums
 
-`dist/` currently keeps three pieces each for 1.2.2 / 1.2.3 / 1.2.4 / 1.3.0 / 1.3.1, **1110 MB** in total (1.1.x, 1.2.0, 1.2.1 have been cleaned up):
+`dist/` currently keeps three pieces each for 1.2.4 / 1.3.0 / 1.3.1, **666 MB** in total (everything from 1.1.x up to 1.2.3 has been cleaned up):
 
 | Version | Artifact | Size | sha256 |
 |---|---|---|---|
@@ -759,6 +759,11 @@ No Docker required, it does four things: confirm it is a valid Docker Archive; t
 | 1.2.4 | `.tar` | 163.5 MB | `d1cdd7f4e2ecc590a7a80af2d2286fede722549b10b52d085b2d855bf2ec42a0` |
 | 1.2.4 | `.tar.gz` | 58.5 MB | `016e446f657f0ff83294c56f64d5a405ba997c55a29d44dc5d85b771bffa749c` |
 | 1.2.4 | skill zip | 7.3 KB | `bcfaf3ef9ea60320b3b70ced42f89053dd813d7f891d51fcacc0afd8b5235d9b` |
+
+Two older versions have been cleaned up (artifacts deleted, checksums kept for the record — anyone still holding an old package can verify it is the genuine one):
+
+| Version | Artifact | Size | sha256 |
+|---|---|---|---|
 | 1.2.3 | `.tar` | 163.5 MB | `0b0545bf7ddb4d6be732ffb6142939d8c12c0a491bdc7df11b9554a20c43e3ca` |
 | 1.2.3 | `.tar.gz` | 58.5 MB | `761f5fd1d4342867eb3545888a3e715876c2a4f879d335ffb3d3faa5c574bb17` |
 | 1.2.3 | skill zip | 7.2 KB | `2a3896c618f9a1ae358efc06755e8d75442389ad51de25d7f5250d1de9a3e95c` |

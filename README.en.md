@@ -239,15 +239,13 @@ Resolution order: **`?lang=` → cookie → account default → `Accept-Language
 
 ### 9.1 Artefacts (`dist/`)
 
-Five versions are retained — **1.2.2 / 1.2.3 / 1.2.4 / 1.3.0 / 1.3.1**, three files each, 1110 MB in total (1.1.x, 1.2.0 and 1.2.1 have been cleaned up):
+Three versions are retained — **1.2.4 / 1.3.0 / 1.3.1**, three files each, 666 MB in total (everything from 1.1.x up to 1.2.3 has been cleaned up):
 
 | Version | tar (uncompressed) | tar.gz | Skill zip |
 |---|---|---|---|
 | 1.3.1 (**current, recommended**) | 163.6 MB | 58.5 MB | 7.9 KB |
 | 1.3.0 | 163.6 MB | 58.5 MB | 7.9 KB |
 | 1.2.4 | 163.5 MB | 58.5 MB | 7.3 KB |
-| 1.2.3 | 163.5 MB | 58.5 MB | 7.2 KB |
-| 1.2.2 | 163.5 MB | 58.4 MB | 7.1 KB |
 
 sha256 of 1.3.1 (re-checked with `sha256sum` after copying):
 
@@ -268,7 +266,7 @@ docker load -i mylife-finance-mcp_1.3.1-linux-amd64.tar.gz
 
 GitHub Release: [v1.3.1](https://github.com/Zheny918/mylife-finance/releases/tag/v1.3.1) (following the 1.2.4 convention: release notes and checksums only — the image tar exceeds the repo file limit and is never committed; grab the artifacts from `dist/` on the build machine).
 
-sha256 for 1.2.2 / 1.2.3 / 1.2.4 / 1.3.0, the differences between the archive formats, and the QNAP import steps are in [docs/OCTOP-DEPLOY.en.md §14](docs/OCTOP-DEPLOY.en.md).
+sha256 for 1.2.4 / 1.3.0, the differences between the archive formats, and the QNAP import steps are in [docs/OCTOP-DEPLOY.en.md §14](docs/OCTOP-DEPLOY.en.md) (the 1.2.2 and 1.2.3 artifacts are gone, but their checksums are still listed there for reference).
 
 ### 9.2 Version history
 
@@ -311,10 +309,10 @@ mylife-finance-skill/
 ├── README.md / README.en.md     # Chinese / English readme
 ├── docs/OCTOP-DEPLOY.md         # deployment / isolation / troubleshooting (Chinese)
 ├── docs/OCTOP-DEPLOY.en.md      # English version of the same guide
-├── docs/pic/                    # UI screenshots (referenced by README §3.1)
+├── docs/pic/                    # UI screenshots (README §3.1; palette-compressed, 9.9MB→2.2MB)
 ├── docs/archive/                # pre-trim originals (v1.2.2)
 ├── octop-skill/                 # Octop skill source (packed into dist/*.zip)
-├── scripts/                     # packaging / images / test suites / data reset / i18n gates
+├── scripts/                     # packaging / images / test suites / data reset / i18n gates / screenshot compression
 ├── fixtures/                    # import samples and test files
 ├── dist/                        # build artefacts
 └── src/
