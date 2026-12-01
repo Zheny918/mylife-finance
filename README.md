@@ -1,8 +1,10 @@
 # MyLife 财务记账技能（mylife-finance-skill）
 
+[English](README.en.md) · **简体中文**
+
 把 MyLifeOS 的记账能力抽成**独立可复用技能**：一套零依赖 MCP Server（stdio + Streamable HTTP）加一个零依赖的图形工作台。WorkBuddy 里对话记账、Octop / Docker 里多人共用，底层是同一份代码、同一个 SQLite 库。
 
-> 当前 **v1.2.4** · Node **≥ 22.13** · **零 npm 依赖** · 工具 **44 个**（HTTP 模式下 43 个，`user_create` 被移除）
+> 当前 **v1.3.0** · Node **≥ 22.13** · **零 npm 依赖** · 工具 **44 个**（HTTP 模式下 43 个，`user_create` 被移除）· **界面与工具描述支持中英双语**
 
 界面长什么样 → [§3.1 界面预览](#31-界面预览)（11 个页签全截图）
 
@@ -154,8 +156,17 @@ MCP 是**无状态 HTTP**，账本只有服务端一份 —— 多个客户端�
 ```bash
 # 进程内跑（不需要起服务）
 node scripts/test-webapp-frontend.mjs
-node scripts/test-workbench-dom.mjs
+node scripts/test-workbench-dom.mjs            # DOM_LANG=en 跑英文那一遍
 MYLF_DATA_DIR=<临时目录> node scripts/test-importers.mjs
+MYLF_DATA_DIR=<临时目录> node scripts/test-i18n-category.mjs
+
+# i18n 门禁（发版前必须全绿）
+node scripts/i18n-scan.cjs                     # 模板 msgid
+node scripts/i18n-scan-errors.cjs              # src/ 与入口文件里的错误/返回文案 msgid
+node scripts/i18n-check.cjs                    # 英文渲染后不允许残留中文
+node scripts/i18n-check-tools.cjs              # 44 个工具描述已译、schema 跨语言一致
+node scripts/check-category-en.cjs             # 137 个内置分类英文名齐全且唯一
+node scripts/check-docs-i18n.mjs               # 中英文档章节结构/代码块/残留中文比对
 
 # 需要先起一个实例，再用 SMOKE_BASE 指过去（另开一个终端）
 MYLF_DATA_DIR=<全新目录> MYLF_HTTP_PORT=3510 MYLF_ADMIN_PASSWORD=AdminPass123 node server-http.js
@@ -171,13 +182,14 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/
 | `test-webapp-http.mjs` | 31 | `/api/summary`、静态资源与路径穿越、`/info` 需凭据、看板出图 |
 | `e2e-octop-mcp.mjs` | 27 | 握手、43 工具、记账链路、137 分类播种、越权 403、非法 JSON/未知方法。**不幂等**，每次用全新 `MYLF_DATA_DIR` |
 | `test-workbench-v2.mjs` | 69 | 卡号/备注、余额调整三条路径、时分秒、按年/分类/关键词查询、**分页（page/pageSize/total/pages/sum 九条）**、六维报表聚合、分类同名校验 11 条 |
-| `test-workbench-dom.mjs` | 76 | 不需要浏览器：桩 DOM + 假 fetch/Chart，在 `vm` 里真跑模板脚本；首页 3 张图、混合图类型、11 页签、日期区间控件、**分页条与两行合计**、**报表默认今年**、**报表十张图（四维度各拆收入/支出、按 id 认领取数口径）**、**分类默认折叠与展开** |
+| `test-workbench-dom.mjs` | 78 | 不需要浏览器：桩 DOM + 假 fetch/Chart，在 `vm` 里真跑模板脚本；首页 3 张图、混合图类型、11 页签、日期区间控件、**分页条与两行合计**、**报表默认今年**、**报表十张图（四维度各拆收入/支出、按 id 认领取数口径）**、**分类默认折叠与展开**；`DOM_LANG=en` 再跑一遍英文 |
+| `test-i18n-category.mjs` | 25 | 内置分类英文名齐全且唯一；用英文名记账（`Dining Out`）落到既有中文分类而不是新建；`一级/二级` 路径；老库自动回填；`nameEn` 的增/改/清空 |
 | `test-api-import.mjs` | 29 | 导入 API 端到端：别名识别、重复导入、CSV、各类 400 |
 | `test-importers.mjs` | 64 | 六类导入映射：多格式日期、千分位、分类路径、幂等、同名归一、用户隔离 |
 | `test-webapp-frontend.mjs` | 20 | 从模板里抠出 `api()` 在 `vm` 里跑；另含「`headers` 未初始化」静态扫描（1.1.4 那个写入全挂的 bug 就是它守住的） |
 | `make-test-xlsx.mjs` | 20 | 自建 xlsx 后回读：共享字符串、日期序列号、inlineStr、XML 转义、CSV 引号 |
 
-合计 **404 项 0 失败**。其中需起实例的 215 项（46+31+42+27+69）在「**从镜像归档解出应用层直接 `node server-http.js`**」的实例上重跑同样全过，且与工作区源码逐字节比对一致 —— 证明打进 tar 的代码能跑，不只是源码树能跑。前端两套还会从该实例真实返回的 HTML 里再抠一次脚本执行。
+合计 **484 项 0 失败**（其中 `test-workbench-dom` 中英各 78 项、按两遍计 156；`make-test-xlsx` 的 20 项自检单独跑）。其中需起实例的 215 项（46+31+42+27+69）在「**从镜像归档解出应用层直接 `node server-http.js`**」的实例上重跑同样全过，且与工作区源码逐字节比对一致 —— 证明打进 tar 的代码能跑，不只是源码树能跑。前端两套还会从该实例真实返回的 HTML 里再抠一次脚本执行。
 
 ## 7 分类硬约束（1.2.2 起）
 
@@ -191,46 +203,59 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/
 
 **老库已有历史重名不会崩**：启动只打一行提示并跳过建索引，新增仍由应用层拦截；用「分类管理 → 扫描重复」合并（`reason: same-name`）后重启，索引自动补上。升级不动数据。
 
-## 8 产物与版本
+## 8 语言支持（1.3.0 起）
 
-### 8.1 产物（`dist/`）
+工作台界面、每个 MCP 工具的描述、所有错误消息、生成的看板，都能用**中文或英文**输出。
 
-现保留 **1.2.2 / 1.2.3 / 1.2.4** 各三件，共 666 MB（1.1.x、1.2.0、1.2.1 已清理）：
+- **怎么选语言**：`?lang=en` → Cookie `mylf_lang` → `Accept-Language` → 环境变量 `MYLF_LANG` → `zh-CN`。`?lang=` 会顺手写 Cookie，登录后不会掉；页面统一发 `Vary: Accept-Language, Cookie`。
+- **msgid 就是中文原文**（gettext 风格）。`zh-CN` 下 `t()` 原样返回，存量部署升级后界面**零变化**，也不存在另建一套 key 再漂移的问题。
+- **分类仍以中文名为身份**，`name_en` 只是可空的附加列，137 个内置分类带英文名。`tx_add({category:"Dining Out"})` 会归到已有的「外出美食」而不是新建一个；`Food & Drink/Dining Out` 可写整条两级路径。同类型英文名唯一（部分唯一索引），老库启动时自动回填。
+- **工具元数据按请求即时渲染**：`tools/list` 按请求语言出描述，而 `name` / `type` / `enum` / `required` **逐字节不变**，按中文 schema 学会的模型换到英文照样能调。
+- **错误消息带 msgid 而非成品句子**：handler 里 `throw err('未找到交易 {id}', { id })`，由边界（`webapp.js` 与 MCP JSON-RPC 层）按请求语言渲染；日志、审计和既有测试看到的仍是中文。
+
+## 9 产物与版本
+
+### 9.1 产物（`dist/`）
+
+现保留 **1.2.2 / 1.2.3 / 1.2.4 / 1.3.0** 各三件，共 888 MB（1.1.x、1.2.0、1.2.1 已清理）：
 
 | 版本 | tar（未压缩） | tar.gz | 技能 zip |
 |---|---|---|---|
-| 1.2.4（**当前，推荐**） | 163.5 MB | 58.5 MB | 7.3 KB |
+| 1.3.0（**当前，推荐**） | 163.6 MB | 58.5 MB | 7.8 KB |
+| 1.2.4 | 163.5 MB | 58.5 MB | 7.3 KB |
 | 1.2.3 | 163.5 MB | 58.5 MB | 7.2 KB |
 | 1.2.2 | 163.5 MB | 58.4 MB | 7.1 KB |
 
-1.2.4 的 sha256（搬运后 `sha256sum` 复核）：
+1.3.0 的 sha256（搬运后 `sha256sum` 复核）：
 
 | 产物 | sha256 |
 |---|---|
-| `.tar` | `d1cdd7f4e2ecc590a7a80af2d2286fede722549b10b52d085b2d855bf2ec42a0` |
-| `.tar.gz` | `016e446f657f0ff83294c56f64d5a405ba997c55a29d44dc5d85b771bffa749c` |
-| 技能 zip | `bcfaf3ef9ea60320b3b70ced42f89053dd813d7f891d51fcacc0afd8b5235d9b` |
+| `.tar` | `076fe94ef7b685deddd2e52c7d8ae752561a90aeebada4a31bf4efc9b198a125` |
+| `.tar.gz` | `4c4cdd1f753ccec2fcb14df586b30adc3fd4130526625a7cc729e0567bebda2f` |
+| 技能 zip | `94a9c1a6b27d93746f550d533ab6552960af6f7289d54290be5e89fae94e7160` |
 
 ```bash
 node scripts/build-image-tar.mjs --gzip      # 无 Docker 也能出镜像文件 → dist/
 node scripts/verify-image-archive.mjs         # 结构 + 与工作区源码逐字节比对
-docker load -i mylife-finance-mcp_1.2.4-linux-amd64.tar.gz
+node scripts/pack-octop-skill.mjs             # 技能 zip → dist/
+docker load -i mylife-finance-mcp_1.3.0-linux-amd64.tar.gz
 ```
 
-1.2.2 / 1.2.3 的 sha256、归档格式差异、QNAP 导入步骤见 [docs/OCTOP-DEPLOY.md §14](docs/OCTOP-DEPLOY.md)。
+1.2.2 / 1.2.3 / 1.2.4 的 sha256、归档格式差异、QNAP 导入步骤见 [docs/OCTOP-DEPLOY.md §14](docs/OCTOP-DEPLOY.md)。
 
-### 8.2 版本历史
+### 9.2 版本历史
 
 | 版本 | 一句话 |
 |---|---|
-| **1.2.4** | 报表页拆分：账户 / 成员 / 商家 / 项目 四个维度各拆成「收入统计」「支出统计」两张饼图（共 10 张），每张口径固定，不再随「类型」换算法 |
+| **1.3.0** | 中英双语：界面 / MCP 工具描述 / 错误消息 / 看板全部支持英文（`?lang=en`、Cookie、`Accept-Language`、`MYLF_LANG`）；分类新增 `name_en`（137 个内置分类带英文名，`Dining Out` 直接认成「外出美食」）；文档出英文版 `README.en.md`、`docs/OCTOP-DEPLOY.en.md`。**数据与工具名零变化**，中文环境升级无感 |
+| 1.2.4 | 报表页拆分：账户 / 成员 / 商家 / 项目 四个维度各拆成「收入统计」「支出统计」两张饼图（共 10 张），每张口径固定，不再随「类型」换算法 |
 | 1.2.3 | 收支明细分页（默认 20/页，可选 20–1000）+ 本页/全部两行合计；报表默认今年；分类一级折叠带底色 |
 | 1.2.2 | 分类名全局唯一（应用层 + 导入层 + 唯一索引三层），老库平滑升级 |
 | 1.2.1 | 界面调整：本月交易拆发生/目标账户、报表去冗余下拉、导航定序、明细年份默认本年 + 日期区间控件、分类左右并排 |
 | 1.2.0 | 功能批次：首页重做（累计天数/明细数、本月收支、混合趋势图）、账户卡号备注与余额调整流水、年份下拉与一二级分类联动、手工记账重排、报表六饼图（新增 `report_overview`） |
 | 1.1.4 | 修工作台写入按钮全挂的 `Content-Type` 报错（1.1.2/1.1.3 受影响） |
 
-## 9 注意
+## 10 注意
 
 - 金额用正数，方向由 `type` 决定；`dashboard_build` 是生成时刻快照，实时交互用工作台。
 - 导入单向只读，不写回 MyLifeOS，不破坏其同步状态。
@@ -238,7 +263,7 @@ docker load -i mylife-finance-mcp_1.2.4-linux-amd64.tar.gz
 - 启用 WAL（`journal_mode=WAL` + `busy_timeout=5000`），MCP 服务与工作台可并发同一库。
 - `node scripts/reset-data.mjs --dry-run` 先看将删行数，`--yes` 执行（自动 `VACUUM INTO` 备份，重播 137 个内置分类）。
 
-## 10 许可
+## 11 许可
 
 [MIT](LICENSE) © 2026 Zheny918。可自由使用、修改、商用与再分发，保留版权声明即可。
 
@@ -255,15 +280,20 @@ mylife-finance-skill/
 ├── docker-compose.standalone.yml        # 只有镜像也能起（QNAP / 群晖）
 ├── docker-compose.qnap-octop-mcp.yml    # Octop + MCP 同一份（天然同网络）
 ├── install.sh                   # 装技能到 Octop Agent
+├── README.md / README.en.md     # 中文 / 英文说明
 ├── docs/OCTOP-DEPLOY.md         # 部署 / 隔离 / 排障完整指南
+├── docs/OCTOP-DEPLOY.en.md      # 同上，英文版
 ├── docs/pic/                    # 界面截图（README §3.1 引用）
 ├── docs/archive/                # 精简前的原版文档（v1.2.2）
 ├── octop-skill/                 # Octop 技能包源（打包进 dist/*.zip）
-├── scripts/                     # 打包 / 出镜像 / 9 套测试 / 重置数据
+├── scripts/                     # 打包 / 出镜像 / 9 套测试 / 重置数据 / i18n 门禁
 ├── fixtures/                    # 导入示例与测试文件
 ├── dist/                        # 打包产物
 └── src/
-    ├── db.js                    # 建表 + 旧库迁移 + WAL + 137 分类种子
+    ├── db.js                    # 建表 + 旧库迁移 + WAL + 137 分类种子（含英文名）
+    ├── i18n.js                  # 服务端翻译（msgid = 中文原文）
+    ├── locales/{zh-CN,en}.json  # 双语字典
+    ├── vendor/i18n.js           # 浏览器端 T()（页面脚本之前加载）
     ├── tools.js                 # 全部工具实现（含 userId 隔离与全实体 CRUD）
     ├── xlsx-reader.js           # 零依赖 xlsx/csv 读取
     ├── importers.js             # 六类导入映射（表头别名 + 限量去重）
