@@ -140,7 +140,31 @@ function addColumn(table, col, ddl) {
 addColumn('accounts', 'card_no', 'TEXT');
 addColumn('accounts', 'note', 'TEXT');
 addColumn('transactions', 'time', 'TEXT');
+// 1.3.0：分类英文名（可空）。中文名仍是主键性标识，英文名只用于英文界面显示与按名解析。
+addColumn('categories', 'name_en', 'TEXT');
 db.exec('CREATE INDEX IF NOT EXISTS idx_tx_date_user ON transactions(user_id, date)');
+
+// 1.3.0：同一用户 + 同一收支类型下英文名也不可重复（NULL 不参与，故用部分索引）。
+// 与中文名唯一索引同样的态度：老库里如果有英文重名（用户自己填的），不阻断启动，提示后跳过。
+(function ensureCategoryNameEnUnique() {
+  try {
+    const dup = db.prepare(
+      'SELECT type, name_en, COUNT(*) c FROM categories WHERE name_en IS NOT NULL GROUP BY user_id, type, name_en HAVING c > 1 LIMIT 1'
+    ).get();
+    if (dup) {
+      console.warn(
+        `[db] 检测到英文重名分类（${dup.type} / ${dup.name_en} ×${dup.c}），本次不建唯一索引；` +
+        '请用 category_update 改掉英文名后重启。'
+      );
+      return;
+    }
+    db.exec(
+      'CREATE UNIQUE INDEX IF NOT EXISTS uq_categories_user_type_name_en ON categories(user_id, type, name_en) WHERE name_en IS NOT NULL'
+    );
+  } catch (e) {
+    console.warn('[db] 分类英文名唯一索引创建失败：' + e.message);
+  }
+})();
 
 // 1.2.2：同一账户 + 同一收支类型下分类名唯一 —— 一个二级分类只能属于一个一级分类。
 // 应用层 categoryAdd / categoryUpdate 会先拦一道并给出人话提示；这里再加数据库兜底，
@@ -241,6 +265,180 @@ const DEFAULT_CATEGORY_TREE = {
     '人情收礼': ['白事收礼', '婚嫁收礼', '满月收礼', '乔迁收礼', '升学收礼', '寿辰收礼', '所收红包'],
   },
 };
+/*
+ * 内置分类的英文名（与上面的中文树一一对应）。
+ *
+ * 为什么中文名是主键、英文名只是附加列：
+ *   - 已有数据里分类名就是中文（transactions.category_id 指向它），换名等于改历史账单；
+ *   - 英文名只在「英文客户端」的**显示**与「按名解析」时使用：
+ *     MCP 传 'Dining Out' 会被解析到「外出美食」这条分类上，而不是新建一条英文分类，
+ *     否则同一个概念会在库里分裂成两份，报表也拆成两根柱子。
+ *
+ * 约束：同一 type 下英文名必须唯一（有部分唯一索引兜底），见 scripts/check-category-en.cjs。
+ */
+const DEFAULT_CATEGORY_EN = {
+  // ---- 支出 ----
+  食品酒水: 'Food & Drink',
+  柴米油盐: 'Groceries & Staples',
+  伙食费: 'Meal Allowance',
+  零食: 'Snacks',
+  买菜: 'Grocery Shopping',
+  三餐: 'Meals',
+  水果: 'Fruit',
+  外出美食: 'Dining Out',
+  饮料酒水: 'Drinks',
+  居家生活: 'Home & Living',
+  电费: 'Electricity',
+  电视: 'TV',
+  房租: 'Rent',
+  家电家具: 'Appliances & Furniture',
+  家居饰品: 'Home Decor',
+  快递费: 'Courier',
+  燃气费: 'Gas',
+  首付与房贷: 'Down Payment & Mortgage',
+  水费: 'Water',
+  维修: 'Repairs',
+  物业: 'Property Management',
+  交流通讯: 'Communication',
+  宽带费用: 'Broadband',
+  手机充值: 'Mobile Top-up',
+  座机费: 'Landline',
+  出差费用: 'Business Travel',
+  交通: 'Transport',
+  聚会娱乐: 'Travel Gatherings',
+  其他消费: 'Other Travel Costs',
+  住宿: 'Accommodation',
+  行车交通: 'Vehicle & Transit',
+  充电费: 'EV Charging',
+  打车: 'Taxi',
+  高铁飞机: 'Train & Flights',
+  公交地铁: 'Bus & Metro',
+  加油费: 'Fuel',
+  汽车: 'Car Purchase',
+  汽车保险: 'Car Insurance',
+  汽车保养: 'Car Maintenance',
+  汽车用品: 'Car Accessories',
+  首付与车贷: 'Down Payment & Car Loan',
+  停车费: 'Parking',
+  违章罚款: 'Traffic Fines',
+  维修费: 'Repair Costs',
+  自行车: 'Bicycle',
+  购物消费: 'Shopping',
+  办公用品: 'Office Supplies',
+  超市购物: 'Supermarket',
+  宠物支出: 'Pets',
+  厨房用品: 'Kitchenware',
+  电子数码: 'Electronics',
+  家用纺织: 'Home Textiles',
+  美容美发: 'Hair & Beauty',
+  美妆护肤: 'Cosmetics & Skincare',
+  日常用品: 'Daily Necessities',
+  洗护用品: 'Personal Care',
+  衣裤鞋帽: 'Clothing & Shoes',
+  运动器械: 'Sports Equipment',
+  珠宝首饰: 'Jewelry',
+  教育费用: 'Education',
+  个人培训费: 'Personal Training',
+  书报杂志: 'Books & Magazines',
+  子女课外补习费: 'Kids Tutoring',
+  子女学费: 'Kids Tuition',
+  金融保险: 'Finance & Insurance',
+  按揭还款: 'Mortgage Payment',
+  利息支出: 'Interest Expense',
+  赔偿罚款: 'Compensation & Fines',
+  人身保险: 'Life Insurance',
+  社会保险: 'Social Insurance',
+  投资亏损: 'Investment Loss',
+  信用卡支出: 'Credit Card Payment',
+  银行手续: 'Bank Fees',
+  人情送礼: 'Gifts & Social',
+  白事: 'Funerals',
+  红包: 'Red Packets',
+  婚嫁: 'Weddings',
+  满月: 'Baby Showers',
+  乔迁: 'Housewarming',
+  请客吃饭: 'Treating Others',
+  升学: 'Graduation Gifts',
+  寿辰: 'Birthdays',
+  孝敬长辈: 'Elders',
+  其他费用: 'Other Expenses',
+  烂账损失: 'Bad Debt',
+  意外丢失: 'Accidental Loss',
+  休闲娱乐: 'Leisure',
+  彩票: 'Lottery',
+  电影: 'Movies',
+  聚会: 'Parties',
+  其他娱乐: 'Other Leisure',
+  棋牌: 'Board & Card Games',
+  网游: 'Online Games',
+  温泉洗浴: 'Hot Springs & Spa',
+  演唱会话剧: 'Concerts & Theater',
+  运动: 'Sports',
+  K歌: 'Karaoke',
+  医疗费用: 'Medical',
+  护理费: 'Nursing',
+  药费: 'Medicine',
+  治疗费: 'Treatment',
+  住院费: 'Hospitalization',
+  装修费用: 'Renovation',
+  家具家电: 'Renovation Furnishings',
+  装修材料: 'Renovation Materials',
+  装修其他: 'Other Renovation',
+  装修人工: 'Renovation Labor',
+  装修装饰: 'Renovation Decor',
+  其他支出: 'Other Spending',
+  // ---- 收入 ----
+  职业收入: 'Salary & Work',
+  报销收入: 'Reimbursements',
+  分红收入: 'Dividends',
+  工资收入: 'Salary',
+  加班收入: 'Overtime',
+  兼职收入: 'Part-time Income',
+  奖金收入: 'Bonuses',
+  其他收入: 'Other Income',
+  创作: 'Royalties',
+  个税退税: 'Tax Refund',
+  购物退款: 'Refunds',
+  礼金收入: 'Gift Money',
+  利息收入: 'Interest Income',
+  抢红包: 'Red Packet Gifts',
+  意外来钱: 'Windfall',
+  中奖收入: 'Prizes',
+  资助: 'Subsidies',
+  经营投资: 'Business & Investment',
+  经营所得: 'Business Income',
+  理财收入: 'Investment Income',
+  人情收礼: 'Gifts Received',
+  白事收礼: 'Funeral Gifts',
+  婚嫁收礼: 'Wedding Gifts',
+  满月收礼: 'Baby Shower Gifts',
+  乔迁收礼: 'Housewarming Gifts',
+  升学收礼: 'Graduation Gifts Received',
+  寿辰收礼: 'Birthday Gifts',
+  所收红包: 'Red Packets Received',
+};
+
+// 英文名 → 中文名（大小写不敏感），供「MCP 用英文名记账」解析用
+const EN_TO_ZH = new Map(
+  Object.entries(DEFAULT_CATEGORY_EN).map(([zh, en]) => [en.toLowerCase(), zh])
+);
+
+/**
+ * 把客户端传来的分类名收敛成库里的中文规范名：
+ *   'Dining Out' / 'dining out' → '外出美食'；不认识的名字原样返回（按名新建）。
+ * 也接受「一级/二级」或「一级 > 二级」路径（见 tools.js 的 resolveCategoryId）。
+ */
+function canonicalCategoryName(name) {
+  const n = String(name === undefined || name === null ? '' : name).trim();
+  if (!n) return n;
+  return EN_TO_ZH.get(n.toLowerCase()) || n;
+}
+
+/** 中文名 → 英文名（种子分类才有；用户自建分类返回 null） */
+function categoryEnName(zhName) {
+  return DEFAULT_CATEGORY_EN[String(zhName || '').trim()] || null;
+}
+
 // 仅当该用户尚无任何分类时，写入内置初始分类；已有分类（如已导入）则跳过，不打扰。
 function seedCategoriesIfEmpty(userId) {
   userId = userId || 'default';
@@ -249,10 +447,10 @@ function seedCategoriesIfEmpty(userId) {
   let created = 0;
   for (const type of ['EXPENSE', 'INCOME']) {
     for (const parent of Object.keys(DEFAULT_CATEGORY_TREE[type])) {
-      const p = ensure('categories', { name: parent, type, parent_id: null }, {}, userId);
+      const p = ensure('categories', { name: parent, type, parent_id: null }, { name_en: categoryEnName(parent) }, userId);
       if (p.created) created++;
       for (const ch of DEFAULT_CATEGORY_TREE[type][parent]) {
-        const c = ensure('categories', { name: ch, type, parent_id: p.id }, {}, userId);
+        const c = ensure('categories', { name: ch, type, parent_id: p.id }, { name_en: categoryEnName(ch) }, userId);
         if (c.created) created++;
       }
     }
@@ -260,6 +458,21 @@ function seedCategoriesIfEmpty(userId) {
   return { seeded: created };
 }
 seedCategoriesIfEmpty('default');
+
+// 老库回填：按内置分类的中文名补上英文名（只补空的，不覆盖用户自己填的）。
+// 必须放在 DEFAULT_CATEGORY_EN 定义之后 —— const 有 TDZ，提前引用会直接 ReferenceError。
+(function backfillCategoryNameEn() {
+  try {
+    const stmt = db.prepare(
+      "UPDATE categories SET name_en = ? WHERE name = ? AND (name_en IS NULL OR name_en = '')"
+    );
+    let n = 0;
+    for (const [zh, en] of Object.entries(DEFAULT_CATEGORY_EN)) n += Number(stmt.run(en, zh).changes || 0);
+    if (n) console.log(`[db] 已为 ${n} 个分类补上英文名`);
+  } catch (e) {
+    console.warn('[db] 分类英文名回填失败：' + e.message);
+  }
+})();
 
 // WHERE 构造：值为 null 时用 IS NULL（SQLite 中 NULL = NULL 不成立），其余用 = ?
 function buildWhere(match, userId) {
@@ -385,4 +598,7 @@ module.exports = {
   seedCategoriesIfEmpty,
   purgeUserData,
   tenantDataCount,
+  DEFAULT_CATEGORY_EN,
+  canonicalCategoryName,
+  categoryEnName,
 };

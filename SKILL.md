@@ -1,6 +1,6 @@
 ---
 name: mylife-finance
-description: 个人财务记账与报表技能。当用户要记录收支/转账、查询账目、管理账户与收支明细、生成月度/分类/预算/应收应付报表，或打开交互式财务工作台时使用。支持自然语言记账（如"记一笔餐饮88元，用招行卡"）。数据存于独立 SQLite 库，支持按 userId 多用户隔离，与 MyLifeOS 主程序同步解耦。
+description: 个人财务记账与报表技能。当用户要记录收支/转账、查询账目、管理账户与收支明细、生成月度/分类/预算/应收应付报表，或打开交互式财务工作台时使用。支持自然语言记账（如"记一笔餐饮88元，用招行卡"），界面与工具描述支持中英双语（`?lang=en`），分类可用英文名（如 "Dining Out"）。数据存于独立 SQLite 库，支持按 userId 多用户隔离，与 MyLifeOS 主程序同步解耦。
 ---
 
 # MyLife 财务记账技能
@@ -60,6 +60,15 @@ node C:/zzytest/mylife-finance-skill/workbench.js
 5. **报表/看板**：`dashboard_build` 生成网页看板并用 `present_files` 打开；如需 Excel/PPT/Word 再调用 `workbuddy-sheet-generation` / `workbuddy-pptx` / `workbuddy-docx` 处理返回数据。
 6. **首次迁移 / 期初分类**：`import_from_mylife({})` 从 MyLifeOS 只读全量导入历史（不反向写回，避免破坏同步）。仅拉取期初基础数据时用 `import_from_mylife({ scope:"categories" })`（只导账户+分类）。多用户时用 `import_from_mylife({ userId:"octop_user_123" })` 把数据归属到指定用户。
 
+## 语言（中英双语，1.3.0 起）
+
+界面、工具描述、错误消息、导出的看板都支持**中文 / 英文**，随请求语言切换，不影响数据本身：
+
+- 选语言：URL 加 `?lang=en`（同时写 Cookie `mylf_lang`）→ Cookie → `Accept-Language` → 环境变量 `MYLF_LANG` → 默认 `zh-CN`。
+- 分类**以中文名为身份**，英文只是别名：`tx_add({ category:"Dining Out" })` 自动归到已有的「外出美食」而不是新建；两级路径可写 `Food & Drink/Dining Out` 或 `Food & Drink > Dining Out`。
+- `category_add` 可带 `nameEn`；`category_update` 传 `nameEn:""` 表示清空英文名。`category_list` 返回 `nameEn` / `parentNameEn`。
+- 工具名、参数名、枚举值（`INCOME`/`EXPENSE`/`TRANSFER` 等）**两种语言下完全一致**，只有描述文案变化，已按中文 schema 学会调用的模型无需改动。
+
 ## 注意事项
 - 金额一律用正数，方向由 `type` 决定。
 - 日期用 ISO（`YYYY-MM-DD`）；要时分秒就给 `time:"14:32:05"`，或直接传完整时间戳。
@@ -67,6 +76,6 @@ node C:/zzytest/mylife-finance-skill/workbench.js
 - 看板为生成时刻快照；实时交互请用本地工作台。
 - 预算/应收等仅本地维护；与 MyLifeOS 主库不共享。
 - 多用户：同一用户下账户名/分类名唯一；跨用户可重名，数据按 `user_id` 完全隔离。
-- **分类名在同一收支类型下全局唯一**：一个二级分类只能属于一个一级分类，「食品酒水/三餐」和「居家生活/三餐」不能并存；`category_add` / `category_update` 撞名会直接报错（报错里写明撞到了哪个、挂在谁下面），一级与二级同名同样拦，二级下面不能再挂子级。
+- **分类名在同一收支类型下全局唯一**：一个二级分类只能属于一个一级分类，「食品酒水/三餐」和「居家生活/三餐」不能并存；`category_add` / `category_update` 撞名会直接报错（报错里写明撞到了哪个、挂在谁下面），一级与二级同名同样拦，二级下面不能再挂子级。**英文名同样唯一**（1.3.0 起），重名时报错指的是同一张表里的另一个分类。
 - 导入 Excel 遇到同名分类会**归一到已存在的那个**，不新建也不报错；历史遗留的重名用 `category_duplicates` 查出 `same-name` 组，再 `category_merge` 合并。
 - 删除有引用的对象（账户下还有交易、分类还被引用）会被**拒绝**，这是保护不是故障；先把引用改到别处再删。

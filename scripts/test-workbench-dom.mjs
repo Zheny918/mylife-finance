@@ -25,9 +25,21 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
+import { createRequire } from 'node:module';
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
-const HTML = fs.readFileSync(path.join(ROOT, 'src', 'workbench-template.html'), 'utf8');
+const require_ = createRequire(import.meta.url);
+const i18n = require_(path.join(ROOT, 'src', 'i18n.js'));
+
+// 语言：默认中文（源语言）；DOM_LANG=en 时整页按英文渲染，跑一遍英文路径
+const DOM_LANG = process.env.DOM_LANG === 'en' ? 'en' : 'zh-CN';
+
+const TPL = path.join(ROOT, 'src', 'workbench-template.html');
+const HTML = fs.readFileSync(TPL, 'utf8');
+// ★ 用服务端真正的渲染结果测，而不是原始模板：
+//   静态壳（导航/表头/按钮）的英文替换发生在 renderHtml 里，只读原文根本测不到。
+const PAGE = i18n.renderHtml(TPL, DOM_LANG) || HTML;
 
 let pass = 0;
 const failures = [];
@@ -42,8 +54,15 @@ const ok = (name, cond, extra) => {
 };
 
 // ---------------- 抽脚本 ----------------
-const script = [...HTML.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n');
+// 跳过 <script id="mylf-i18n" type="application/json">：它的内容是 JSON 配置，不是 JS
+//（之前用 {{I18N}} 占位符，直接当 JS 求值会炸成 `I18N is not defined`）
+const script = [...PAGE.matchAll(/<script(?![^>]*\bsrc=)(?![^>]*application\/json)[^>]*>([\s\S]*?)<\/script>/g)]
+  .map((m) => m[1])
+  .join('\n');
 ok('能抽出工作台内联脚本', script.length > 20000, script.length + ' 字符');
+// 页面里业务脚本能调到 window.T，靠的是模板在 <meta charset> 后引入的 src/vendor/i18n.js
+const VENDOR_I18N = fs.readFileSync(path.join(ROOT, 'src', 'vendor', 'i18n.js'), 'utf8');
+ok('模板引入了浏览器端 i18n', /src="\/vendor\/i18n\.js"/.test(HTML));
 
 // ---------------- 静态：id 引用都存在 ----------------
 {
@@ -250,6 +269,14 @@ const sandbox = {
 sandbox.window = sandbox;
 const ctx = vm.createContext(sandbox);
 
+// 浏览器端 i18n 必须先就绪：页面里它由 <script src="/vendor/i18n.js"> 引入，
+// 这里手动跑一遍同一份文件，DOM_LANG=en 时喂英文词条（与线上 __MYLF_CFG__ 等价）。
+sandbox.__MYLF_CFG__ = { lang: DOM_LANG, dict: i18n.dict(DOM_LANG) };
+vm.runInContext(VENDOR_I18N, ctx, { timeout: 4000 });
+// 断言里的界面文案：中文照旧，DOM_LANG=en 时换成英文词条
+const L = (zh, en) => (DOM_LANG === 'en' ? en : zh);
+ok('浏览器端 i18n 就绪（window.T 可用）', typeof sandbox.T === 'function', 'lang=' + DOM_LANG);
+
 const tick = async () => { await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r)); };
 
 console.log('\n=== 初始化 ===');
@@ -304,11 +331,11 @@ const repData = (id) => (repById[id] ? repById[id].config.data.datasets[0].data 
 const repLabel = (id) => (repById[id] ? repById[id].config.data.labels[0] : null);
 ok('账户收入图按 income 取数', JSON.stringify(repData('repAccountIncome')) === '[800]', JSON.stringify(repData('repAccountIncome')));
 ok('账户支出图按 expense 取数', JSON.stringify(repData('repAccountExpense')) === '[300]', JSON.stringify(repData('repAccountExpense')));
-ok('成员收入为 0 时画灰饼占位', JSON.stringify(repData('repMemberIncome')) === '[1]' && repLabel('repMemberIncome') === '所选条件下无成员收入', repLabel('repMemberIncome'));
+ok('成员收入为 0 时画灰饼占位', JSON.stringify(repData('repMemberIncome')) === '[1]' && repLabel('repMemberIncome') === L('所选条件下无成员收入', 'No member income under the current filters'), repLabel('repMemberIncome'));
 ok('成员支出图按 expense 取数', JSON.stringify(repData('repMemberExpense')) === '[300]', JSON.stringify(repData('repMemberExpense')));
 ok('商家支出图按 expense 取数', JSON.stringify(repData('repMerchantExpense')) === '[88]', JSON.stringify(repData('repMerchantExpense')));
 ok('项目支出图按 expense 取数', JSON.stringify(repData('repProjectExpense')) === '[212]', JSON.stringify(repData('repProjectExpense')));
-ok('项目收入为 0 时文案带维度名', repLabel('repProjectIncome') === '所选条件下无项目收入', repLabel('repProjectIncome'));
+ok('项目收入为 0 时文案带维度名', repLabel('repProjectIncome') === L('所选条件下无项目收入', 'No project income under the current filters'), repLabel('repProjectIncome'));
 ok('四个维度都拆成收入/支出两张（不再有「账户收支」合并图）', !HTML.includes('<h3>账户收支</h3>') && !HTML.includes('<h3>项目收支</h3>'));
 
 console.log('\n=== 查询条件联动 ===');
@@ -353,7 +380,7 @@ console.log('\n=== 日期区间控件 ===');
   $('fRangeOk').click();
   await tick();
   ok('确定后写入 from/to', $('fFrom').value === '2026-03-05' && $('fTo').value === '2026-04-10', `${$('fFrom').value} ~ ${$('fTo').value}`);
-  ok('输入框显示区间文案', $('fRangeText').value === '2026-03-05 至 2026-04-10', $('fRangeText').value);
+  ok('输入框显示区间文案', $('fRangeText').value === L('2026-03-05 至 2026-04-10', '2026-03-05 to 2026-04-10'), $('fRangeText').value);
   ok('非整年区间会把年份下拉清空', $('fYear').value === '', 'fYear=' + $('fYear').value);
 
   // 反序选择要自动纠正
@@ -438,7 +465,7 @@ console.log('\n=== 明细分页与合计 ===');
 
   const footHtml = $('txFoot').innerHTML;
   ok('合计分两行：本页 + 全部',
-    (footHtml.match(/<tr/g) || []).length === 2 && footHtml.includes('本页合计') && footHtml.includes('全部合计'),
+    (footHtml.match(/<tr/g) || []).length === 2 && footHtml.includes(L('本页合计', 'Page total')) && footHtml.includes(L('全部合计', 'Grand total')),
     footHtml.replace(/<[^>]+>/g, '|').slice(0, 120));
   ok('全部合计取跨页汇总值（不取本页合计）',
     footHtml.includes('5,000') && footHtml.includes('3,200'), footHtml.replace(/<[^>]+>/g, '|').slice(0, 200));
@@ -532,7 +559,7 @@ console.log('\n=== 表单与文案 ===');
   const items = vm.runInContext("repItems([{name:'a',amount:0,expense:10},{name:'b',amount:5}],'expense')", ctx);
   ok('repItems 过滤 0 值并按口径取值', items.length === 1 && items[0].amount === 10, JSON.stringify(items));
   const status = vm.runInContext('REC_STATUS.PENDING', ctx);
-  ok('应收应付状态是中文', status === '待结清', String(status));
+  ok('应收应付状态按语言渲染', status === L('待结清', 'Pending'), String(status));
 }
 
 console.log(`\n结果：${pass} 通过 / ${failures.length} 失败`);

@@ -35,6 +35,7 @@
 const http = require('node:http');
 const crypto = require('node:crypto');
 const tools = require('./src/tools');
+const i18n = require('./src/i18n');
 const accounts = require('./src/accounts');
 const audit = require('./src/audit');
 const usage = require('./src/usage');
@@ -56,18 +57,23 @@ const USER_ID_RE = /^[A-Za-z0-9._\u4e00-\u9fa5_-]{1,64}$/;
  */
 const DENIED_TOOLS = new Set(['user_create']);
 
-const TOOL_DEFS = tools.list
-  .filter((t) => !DENIED_TOOLS.has(t.name))
-  .map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }));
 const TOOL_MAP = tools.map;
+
+/** 本次 tools/list 的清单：description 按请求语言渲染，结构（name/schema）与语言无关 */
+function toolDefsFor(lang) {
+  return tools
+    .listFor(lang)
+    .filter((t) => !DENIED_TOOLS.has(t.name))
+    .map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }));
+}
 
 let sessionSeq = 0;
 
 /* ---------------- JSON-RPC ---------------- */
 
 // 返回 response 对象；notification 返回 null
-function rpcHandle(msg, userId) {
-  if (!msg || typeof msg !== 'object') return rpcError(null, -32600, '无效请求');
+function rpcHandle(msg, userId, lang) {
+  if (!msg || typeof msg !== 'object') return rpcError(null, -32600, i18n.t('无效请求', null, lang));
 
   // 客户端发来的 response 或 notification（无 id）—— 不产生响应
   if (msg.id === undefined || msg.id === null) {
@@ -95,7 +101,7 @@ function rpcHandle(msg, userId) {
         return { jsonrpc: '2.0', id, result: {} };
 
       case 'tools/list':
-        return { jsonrpc: '2.0', id, result: { tools: TOOL_DEFS } };
+        return { jsonrpc: '2.0', id, result: { tools: toolDefsFor(lang) } };
 
       case 'tools/call': {
         const params = msg.params || {};
@@ -103,10 +109,10 @@ function rpcHandle(msg, userId) {
         const def = TOOL_MAP[name];
 
         if (!def) {
-          return rpcToolError(id, `未知工具 ${name}`);
+          return rpcToolError(id, i18n.t('未知工具 {name}', { name }, lang));
         }
         if (DENIED_TOOLS.has(name)) {
-          return rpcToolError(id, `工具 ${name} 在共享实例中不可用；用户维度由部署者通过 MCP URL 决定。`);
+          return rpcToolError(id, i18n.t('工具 {name} 在共享实例中不可用；用户维度由部署者通过 MCP URL 决定。', { name }, lang));
         }
 
         const callArgs = { ...(params.arguments || {}) };
@@ -130,23 +136,24 @@ function rpcHandle(msg, userId) {
         callArgs.userId = userId;
 
         try {
-          const result = def.handler(callArgs);
+          // withLang：handler 是同步的，作用域内所有 i18n.t() 都用本次请求语言
+          const result = i18n.withLang(lang, () => def.handler(callArgs));
           return {
             jsonrpc: '2.0',
             id,
             result: { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] },
           };
         } catch (e) {
-          return rpcToolError(id, e.message);
+          return rpcToolError(id, i18n.localizeError(e, lang));
         }
       }
 
       default:
-        return rpcError(id, -32601, `方法未实现: ${msg.method}`);
+        return rpcError(id, -32601, i18n.t('方法未实现: {method}', { method: msg.method }, lang));
     }
   } catch (e) {
     console.error('[mcp-http] handle error:', e && e.stack ? e.stack : e);
-    return rpcError(id, -32000, (e && e.message) || '内部错误');
+    return rpcError(id, -32000, (e && e.message) || i18n.t('内部错误', null, lang));
   }
 }
 
@@ -294,6 +301,9 @@ const server = http.createServer(async (req, res) => {
     return text(res, 400, 'bad url');
   }
 
+  // 本次请求的语言：?lang= → Cookie → Accept-Language → MYLF_LANG → zh-CN
+  const lang = i18n.fromRequest(req, url);
+
   // 健康检查不需要鉴权，供容器探针使用
   if (req.method === 'GET' && (url.pathname === '/health' || url.pathname === '/healthz')) {
     let categoryRows = 0;
@@ -305,7 +315,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, {
       ok: true,
       transport: 'streamable-http',
-      toolCount: TOOL_DEFS.length,
+      toolCount: toolDefsFor(lang).length,
       dataDir: DATA_DIR,
       categories: categoryRows,
     });
@@ -321,7 +331,7 @@ const server = http.createServer(async (req, res) => {
   // 工作台 / 登录页 / REST 由 webapp 自行鉴权（它需要给未登录者返回登录页而不是裸 401）
   if (!isMcpPath) {
     if (req.method === 'GET' && url.pathname === '/info') {
-      if (!me) return text(res, 401, 'unauthorized（/info 需要凭据）');
+      if (!me) return text(res, 401, i18n.t('unauthorized（/info 需要凭据）', null, lang));
       return json(res, 200, {
         name: 'mylife-finance MCP server',
         transport: 'streamable-http',
@@ -332,11 +342,11 @@ const server = http.createServer(async (req, res) => {
         dashboard: 'GET /dashboard.html',
         api: '/api/*',
         you: { userId: me.userId, role: me.role, via: me.via },
-        note: 'userId 取自 URL 路径，且必须与凭据所属用户一致，否则 403。',
+        note: i18n.t('userId 取自 URL 路径，且必须与凭据所属用户一致，否则 403。', null, lang),
       });
     }
     if (await handleWeb(req, res, url, { legacyToken: LEGACY_TOKEN, legacyTokenUser: LEGACY_TOKEN_USER })) return;
-    return text(res, 404, 'not found');
+    return text(res, 404, i18n.t('not found', null, lang));
   }
 
   if (!me) {
@@ -347,19 +357,17 @@ const server = http.createServer(async (req, res) => {
     return text(
       res,
       401,
-      [
-        'unauthorized',
-        '',
-        `浏览器打开工作台： http://<主机>:${PORT}/login   用自己的用户名密码登录`,
-        'MCP 客户端：     Authorization: Bearer <该用户自己的 token>',
-        '                 （在「工作台 → 用户管理」里生成；新部署不要再共用旧版全局令牌）',
-      ].join('\n')
+      i18n.t(
+        'unauthorized\n\n浏览器打开工作台： http://<主机>:{port}/login   用自己的用户名密码登录\nMCP 客户端：     Authorization: Bearer <该用户自己的 token>\n                 （在「工作台 → 用户管理」里生成；新部署不要再共用旧版全局令牌）',
+        { port: PORT },
+        lang
+      )
     );
   }
 
   const userId = resolveUserId(url);
   if (!USER_ID_RE.test(userId)) {
-    return text(res, 400, `非法 userId（仅允许字母数字 . _ - 与中文，1-64 位）：${userId.slice(0, 40)}`);
+    return text(res, 400, i18n.t('非法 userId（仅允许字母数字 . _ - 与中文，1-64 位）：{id}', { id: userId.slice(0, 40) }, lang));
   }
 
   // ★ 授权校验：凭据属于谁，就只能访问谁。这是本版本补上的洞
@@ -372,13 +380,11 @@ const server = http.createServer(async (req, res) => {
     return text(
       res,
       403,
-      [
-        `forbidden：你的凭据属于「${me.userId}」，不能访问 /mcp/${userId}`,
-        '',
-        '· Octop 连接器：URL 里的用户名必须与该连接器 Headers 里 token 所属的用户一致',
-        '· 若还在用旧版全局令牌 MYLF_HTTP_TOKEN：它只代表 MYLF_HTTP_TOKEN_USER（默认 admin）这一人，',
-        '  请在工作台「用户管理」为每个人生成独立 token，或设置 MYLF_HTTP_TOKEN_USER 指向正确用户名',
-      ].join('\n')
+      i18n.t(
+        'forbidden：你的凭据属于「{me}」，不能访问 /mcp/{target}\n\n· Octop 连接器：URL 里的用户名必须与该连接器 Headers 里 token 所属的用户一致\n· 若还在用旧版全局令牌 MYLF_HTTP_TOKEN：它只代表 MYLF_HTTP_TOKEN_USER（默认 admin）这一人，\n  请在工作台「用户管理」为每个人生成独立 token，或设置 MYLF_HTTP_TOKEN_USER 指向正确用户名',
+        { me: me.userId, target: userId },
+        lang
+      )
     );
   }
 
@@ -396,7 +402,7 @@ const server = http.createServer(async (req, res) => {
     try {
       payload = JSON.parse(raw);
     } catch {
-      return json(res, 400, rpcError(null, -32700, 'JSON 解析失败'));
+      return json(res, 400, rpcError(null, -32700, i18n.t('JSON 解析失败', null, lang)));
     }
 
     const batch = Array.isArray(payload);
@@ -404,7 +410,7 @@ const server = http.createServer(async (req, res) => {
 
     const out = [];
     for (const m of msgs) {
-      const r = rpcHandle(m, userId);
+      const r = rpcHandle(m, userId, lang);
       if (r) out.push(r);
     }
 
@@ -426,7 +432,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET') {
     // 规范允许服务端不提供 SSE 推送通道
     res.writeHead(405, { Allow: 'POST, DELETE' });
-    return res.end('本实现不提供服务端 SSE 推送通道，请使用 POST。');
+    return res.end(i18n.t('本实现不提供服务端 SSE 推送通道，请使用 POST。', null, lang));
   }
 
   if (req.method === 'DELETE') {
@@ -440,7 +446,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`[mcp-http] listening on http://${HOST}:${PORT}`);
-  console.log(`[mcp-http] endpoint: POST /mcp/<userId>  (tools=${TOOL_DEFS.length})`);
+  console.log(`[mcp-http] endpoint: POST /mcp/<userId>  (tools=${toolDefsFor(i18n.FALLBACK).length})`);
   console.log(`[mcp-http] workbench: GET /   login: GET /login   dashboard: GET /dashboard.html`);
   console.log(`[mcp-http] dataDir: ${DATA_DIR}`);
 

@@ -5,6 +5,7 @@
  *   1.1.1 及以前这里取 `x-user-id` 头 / `?userId=`，属于越权根因，已移除。
  */
 const T = require('./tools');
+const i18n = require('./i18n');
 const { getDashboardData } = require('./dashboard');
 const { readTable } = require('./xlsx-reader');
 const { importRows } = require('./importers');
@@ -104,22 +105,23 @@ const routes = [
   // Excel / CSV 导入：body = { filename, data: base64 }
   ['POST', /^\/api\/import\/([a-z]+)$/, (ctx) => {
     const entity = ctx.params[1];
-    if (ctx.body && ctx.body.__tooLarge) throw new Error('文件太大，超过 18MB，请拆分后再导入');
+    if (ctx.body && ctx.body.__tooLarge) throw i18n.err('文件太大，超过 18MB，请拆分后再导入');
     const raw = String(ctx.body.data || '').replace(/^data:[^,]*,/, '');
-    if (!raw) throw new Error('没有收到文件内容');
+    if (!raw) throw i18n.err('没有收到文件内容');
     const buf = Buffer.from(raw, 'base64');
-    if (!buf.length) throw new Error('文件内容解码失败，请重新选择文件');
+    if (!buf.length) throw i18n.err('文件内容解码失败，请重新选择文件');
     const rows = readTable(buf);
     return importRows(entity, rows, { userId: ctx.userId });
   }],
 ];
 
 async function handleApi(req, res, url, identity) {
+  const lang = i18n.fromRequest(req, url);
   if (req.method === 'OPTIONS') { send(res, 204, {}); return; }
 
   // 身份只来自调用方解析出的凭据；没有就拒绝
   const userId = identity && identity.userId;
-  if (!userId) { send(res, 401, { ok: false, error: '未登录' }); return; }
+  if (!userId) { send(res, 401, { ok: false, error: i18n.t('未登录', null, lang) }); return; }
   const role = identity.role || 'member';
 
   const query = Object.fromEntries(url.searchParams.entries());
@@ -141,11 +143,11 @@ async function handleApi(req, res, url, identity) {
       if (result && typeof result.status === 'number') send(res, result.status, result.body);
       else send(res, 200, result);
     } catch (e) {
-      send(res, 400, { ok: false, error: e.message });
+      send(res, 400, { ok: false, error: i18n.localizeError(e, lang) });
     }
     return;
   }
-  send(res, 404, { ok: false, error: '未找到接口: ' + req.method + ' ' + url.pathname });
+  send(res, 404, { ok: false, error: i18n.t('未找到接口: {method} {path}', { method: req.method, path: url.pathname }, lang) });
 }
 
 module.exports = { handleApi, ACCOUNT_TYPES };

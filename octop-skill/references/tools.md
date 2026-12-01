@@ -14,7 +14,7 @@
 | `tx_delete` | 按 id 删一笔 | `id*` |
 
 `type`：`EXPENSE` / `INCOME` / `TRANSFER`（转账需 `toAccount`）。
-`category` 传一级名会自动匹配其下全部二级；`categoryId` 同理（按 id 展开整棵子树）。
+`category` 传一级名会自动匹配其下全部二级；`categoryId` 同理（按 id 展开整棵子树）。1.3.0 起也接受**英文名**（`Dining Out` → 「外出美食」）与两级路径（`Food & Drink/Dining Out`、`Food & Drink > Dining Out`）；`category_add` / `category_update` 可带 `nameEn`，`category_list` 返回 `nameEn` / `parentNameEn`。
 `date` 只存日期，`time` 只存 `HH:MM:SS`；两者可分开传，也可用 `date: "2026-11-16T14:32:05"` 一次给全。
 `year` 与 `from`/`to` 互斥，给了 `year` 就查整年。
 `tx_list` 的返回带 `total`（命中总数）、`page` / `pageSize` / `pages`，以及 `sum`（按同一筛选条件**跨页**求出的收入 / 支出 / 净额，转账不计入）。分页用 `page` + `pageSize`（默认 50，上限 5000）；旧的 `limit` / `offset` 仍然可用。

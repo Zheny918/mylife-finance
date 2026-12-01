@@ -1,6 +1,6 @@
 {
   "name": "mylife-finance-skill",
-  "version": "1.2.4",
+  "version": "1.3.0",
   "description": "Standalone finance bookkeeping MCP server (stdio + streamable HTTP) with WorkBuddy/Octop skill",
   "main": "server.js",
   "type": "commonjs",
@@ -17,13 +17,16 @@
     "test:api": "node scripts/test-api-import.mjs",
     "make:templates": "node scripts/make-import-templates.mjs",
     "reset:data": "node scripts/reset-data.mjs",
-    "docker:build": "docker build -t mylife-finance-mcp:1.2.4 .",
+    "docker:build": "docker build -t mylife-finance-mcp:1.3.0 .",
     "docker:verify": "node scripts/docker-build-verify.mjs",
     "image:tar": "node scripts/build-image-tar.mjs",
     "image:tar:gz": "node scripts/build-image-tar.mjs --gzip",
     "image:tar:arm64": "node scripts/build-image-tar.mjs --platform linux/arm64 --gzip",
     "test:auth": "node scripts/test-auth.mjs",
     "test:webapp": "node scripts/test-webapp-http.mjs",
+    "test:i18n": "node scripts/test-i18n-category.mjs",
+    "i18n:check": "node scripts/i18n-scan.cjs && node scripts/i18n-scan-errors.cjs && node scripts/i18n-check.cjs && node scripts/i18n-check-tools.cjs && node scripts/check-category-en.cjs && node scripts/check-docs-i18n.mjs",
+    "docs:check": "node scripts/check-docs-i18n.mjs",
     "user": "node src/cli.js"
   },
   "engines": {

@@ -1,7 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="{{LANG}}">
 <head>
 <meta charset="UTF-8" />
+<script id="mylf-i18n" type="application/json">{{I18N}}</script>
+<script src="/vendor/i18n.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>MyLife 财务工作台</title>
 <script src="/vendor/chart.umd.js"></script>
@@ -540,11 +542,15 @@ function toast(msg) {
   const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show');
   setTimeout(() => t.classList.remove('show'), 2200);
 }
-const fmt = (n) => '¥' + Number(n || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const LN = (window.__MYLF_LANG === 'en') ? 'en' : 'zh';
+/** 分类显示名：英文界面优先用 name_en；value/提交值始终是中文规范名，服务端按名解析 */
+const catText = (c) => (!c ? '' : (LN === 'en' ? (c.nameEn || c.name_en || c.name) : c.name));
+const NUM_LOCALE = window.__MYLF_NUM_LOCALE || 'zh-CN';
+const fmt = (n) => '¥' + Number(n || 0).toLocaleString(NUM_LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtMoney = fmt;
 const typeText = { INCOME: '收入', EXPENSE: '支出', TRANSFER: '转账' };
 const ACC_TYPE_TEXT = { DEBIT_CARD: '借记卡', CREDIT_CARD: '信用卡', INVESTMENT: '投资理财', CASH: '现金', E_WALLET: '电子钱包', OTHER: '其他' };
-const CUR_OPTIONS = [ { v: 'CNY', t: '人民币 CNY' }, { v: 'USD', t: '美元 USD' }, { v: 'HKD', t: '港币 HKD' }, { v: 'EUR', t: '欧元 EUR' }, { v: 'JPY', t: '日元 JPY' }, { v: 'GBP', t: '英镑 GBP' } ];
+const CUR_OPTIONS = [ { v: 'CNY', t: T('人民币 CNY') }, { v: 'USD', t: T('美元 USD') }, { v: 'HKD', t: T('港币 HKD') }, { v: 'EUR', t: T('欧元 EUR') }, { v: 'JPY', t: T('日元 JPY') }, { v: 'GBP', t: T('英镑 GBP') } ];
 const CUR_TEXT = Object.fromEntries(CUR_OPTIONS.map(o => [o.v, o.t]));
 const dayOf = (d) => (d ? String(d).slice(0, 10) : '');
 const today = () => new Date().toISOString().slice(0, 10);
@@ -628,15 +634,15 @@ const REC_STATUS_OPTIONS = Object.keys(REC_STATUS).map((k) => ({ value: k, label
 async function categoryOptionsL1() {
   const cats = (await api('GET', '/api/categories')).categories.filter((c) => !c.parent_id);
   return [{ value: '', label: '（未分类）' }].concat(
-    cats.map((c) => ({ value: c.name, label: c.name + (c.type === 'INCOME' ? '（收）' : '（支）') }))
+    cats.map((c) => ({ value: c.name, label: catText(c) + (c.type === 'INCOME' ? '（收）' : '（支）') }))
   );
 }
 
 const crudOptions = {
-  cat: async () => (await api('GET', '/api/categories')).categories.map(c => ({ value: c.name, label: c.name + (c.type ? ('（' + (c.type === 'INCOME' ? '收' : '支') + '）') : '') })),
+  cat: async () => (await api('GET', '/api/categories')).categories.map(c => ({ value: c.name, label: catText(c) + (c.type ? (c.type === 'INCOME' ? T('（收）') : T('（支）')) : '') })),
   catParents: async () => {
     const cats = (await api('GET', '/api/categories')).categories.filter(c => !c.parent_id);
-    return [{ value: '', label: '（顶级/无）' }].concat(cats.map(c => ({ value: c.id, label: c.name + (c.type === 'INCOME' ? '（收）' : '（支）') })));
+    return [{ value: '', label: T('（顶级/无）') }].concat(cats.map(c => ({ value: c.id, label: catText(c) + (c.type === 'INCOME' ? '（收）' : '（支）') })));
   },
   acc: async () => (await api('GET', '/api/accounts')).accounts.map(a => ({ value: a.name, label: a.name })),
 };
@@ -694,20 +700,20 @@ const PAGES = {
     columns: [
       { k: 'counterparty', l: '对方' },
       { k: 'amount', l: '金额', fmt: fmtMoney },
-      { k: 'received', l: '已收/付', fmt: fmtMoney },
+      { k: 'received', l: T('已收/付'), fmt: fmtMoney },
       { k: 'status', l: '状态', fmt: (v) => REC_STATUS[v] || v || '' },
       { k: 'dueDate', l: '到期' },
     ],
     addFields: [
       { key: 'counterparty', label: '对方' }, { key: 'amount', label: '金额', type: 'number' },
-      { key: 'receivedAmount', label: '已收/付', type: 'number' },
+      { key: 'receivedAmount', label: T('已收/付'), type: 'number' },
       { key: 'status', label: '状态', type: 'select', options: REC_STATUS_OPTIONS },
       { key: 'dueDate', label: '到期', type: 'date' }, { key: 'contactName', label: '联系人' },
       { key: 'description', label: '说明', type: 'textarea', full: true },
     ],
     editFields: [
       { key: 'counterparty', label: '对方' }, { key: 'amount', label: '金额', type: 'number' },
-      { key: 'receivedAmount', label: '已收/付', type: 'number' },
+      { key: 'receivedAmount', label: T('已收/付'), type: 'number' },
       { key: 'status', label: '状态', type: 'select', options: REC_STATUS_OPTIONS },
       { key: 'dueDate', label: '到期', type: 'date' }, { key: 'contactName', label: '联系人' },
       { key: 'description', label: '说明', type: 'textarea', full: true },
@@ -746,10 +752,10 @@ async function loadCrud(name) {
   if (cfg.summaryApi) {
     try {
       const s = await api('GET', cfg.summaryApi);
-      const out = (s.summary || []).map(x => `${REC_STATUS[x.status] || x.status}: ${x.cnt}笔/${fmt(x.total)}`).join('  ');
+      const out = (s.summary || []).map(x => `${REC_STATUS[x.status] || x.status}: ${T('{n} 笔', { n: x.cnt })}/${fmt(x.total)}`).join('  ');
       document.getElementById(cfg.summaryEl).innerHTML =
         `<div class="s">未结清合计<b class="expense">${fmt(s.outstanding || 0)}</b></div>` +
-        `<div class="s">状态分布<b>${out || '无'}</b></div>`;
+        `<div class="s">${T('状态分布')}<b>${out || T('无')}</b></div>`;
     } catch (e) {}
   }
 }
@@ -820,7 +826,7 @@ function initDateRange(prefix, onChange) {
 
   function syncText() {
     const f = fromEl.value, t = toEl.value;
-    text.value = f && t ? (f === t ? f : `${f} 至 ${t}`) : (f ? `${f} 至 …` : '');
+    text.value = f && t ? (f === t ? f : `${f} ${T('至')} ${t}`) : (f ? `${f} ${T('至')} …` : '');
     if (f || t) clearBtn.classList.add('show');
     else clearBtn.classList.remove('show');
   }
@@ -846,11 +852,11 @@ function initDateRange(prefix, onChange) {
 
   function paint(gridId, headId, y, m) {
     const g = document.getElementById(gridId), h = document.getElementById(headId);
-    h.textContent = `${y} 年 ${m} 月`;
+    h.textContent = T('{year} 年 {month} 月', { year: y, month: m });
     const td = drToday();
     const lead = new Date(y, m - 1, 1).getDay();
     const total = drDaysIn(y, m);
-    let html = ['日', '一', '二', '三', '四', '五', '六'].map((d) => `<span>${d}</span>`).join('');
+    let html = [T('日'), T('一'), T('二'), T('三'), T('四'), T('五'), T('六')].map((d) => `<span>${d}</span>`).join('');
     for (let i = 0; i < lead; i++) html += '<b class="mute"></b>';
     for (let d = 1; d <= total; d++) {
       const ds = drYmd(y, m, d);
@@ -1035,9 +1041,9 @@ function drawDoughnut(canvasId, prev, items, emptyText) {
 async function loadSummary() {
   const d = await api('GET', '/api/summary');
   const pad = (n) => String(n).padStart(2, '0');
-  document.getElementById('dashYearLabel').textContent = d.year + ' 年';
+  document.getElementById('dashYearLabel').textContent = T('{year} 年', { year: d.year });
   document.getElementById('dashScope').textContent =
-    `统计口径：${d.year}-01-01 至 ${d.year}-12-31，共 ${d.yearTxCount} 笔记录`;
+    T('统计口径：{from} 至 {to}，共 {n} 笔记录', { from: d.year + '-01-01', to: d.year + '-12-31', n: d.yearTxCount });
 
   document.getElementById('cIncome').textContent = fmt(d.yearIncome);
   document.getElementById('cExpense').textContent = fmt(d.yearExpense);
@@ -1045,11 +1051,11 @@ async function loadSummary() {
   netEl.textContent = fmt(d.yearNet);
   netEl.className = 'value ' + (d.yearNet >= 0 ? 'income' : 'expense');
 
-  document.getElementById('cDays').textContent = String(d.totalDays || 0) + ' 天';
+  document.getElementById('cDays').textContent = T('{n} 天', { n: String(d.totalDays || 0) });
   document.getElementById('cDaysHint').textContent = d.firstTransactionDate
-    ? `从 ${d.firstTransactionDate} 起`
+    ? T('从 {date} 起', { date: d.firstTransactionDate })
     : '还没有记录';
-  document.getElementById('cCount').textContent = String(d.totalTxCount || 0) + ' 笔';
+  document.getElementById('cCount').textContent = T('{n} 笔', { n: String(d.totalTxCount || 0) });
 
   document.getElementById('mIncome').textContent = fmt(d.monthIncome);
   document.getElementById('mExpense').textContent = fmt(d.monthExpense);
@@ -1063,7 +1069,7 @@ async function loadSummary() {
   trendChart = new Chart(document.getElementById('trendChart'), {
     type: 'bar',
     data: {
-      labels: trend.map((t) => Number(t.month.slice(5, 7)) + '月'),
+      labels: trend.map((t) => T('{m} 月', { m: Number(t.month.slice(5, 7)) })),
       datasets: [
         { type: 'bar', label: '收入', data: trend.map((t) => t.income), backgroundColor: 'rgba(220,38,38,.75)', borderRadius: 4, order: 2 },
         { type: 'bar', label: '支出', data: trend.map((t) => t.expense), backgroundColor: 'rgba(22,163,74,.75)', borderRadius: 4, order: 2 },
@@ -1083,7 +1089,7 @@ async function loadSummary() {
 
   // 本月交易
   const rows = d.monthTransactions || [];
-  document.getElementById('dashMonthTitle').textContent = `${d.year}-${pad(d.month)} 本月交易`;
+  document.getElementById('dashMonthTitle').textContent = T('{ym} 本月交易', { ym: `${d.year}-${pad(d.month)}` });
   const body = document.getElementById('dashTx'); body.innerHTML = '';
   const emptyEl = document.getElementById('dashEmpty');
   if (rows.length) {
@@ -1098,7 +1104,7 @@ async function loadSummary() {
   } else {
     emptyEl.style.display = 'block';
     emptyEl.textContent = d.latestTransactionDate
-      ? `本月（${d.year}-${pad(d.month)}）暂无交易，最近一笔在 ${d.latestTransactionDate}`
+      ? T('本月（{ym}）暂无交易，最近一笔在 {date}', { ym: `${d.year}-${pad(d.month)}`, date: d.latestTransactionDate })
       : '本月暂无交易';
   }
 }
@@ -1151,7 +1157,7 @@ function showImportResult(entity, stats, fileName) {
   modal.style.width = '640px';
 
   const h = document.createElement('h3');
-  h.textContent = '导入结果 · ' + (IMPORT_LABEL[entity] || entity);
+  h.textContent = T('导入结果 · {name}', { name: IMPORT_LABEL[entity] || entity });
   modal.appendChild(h);
 
   const fileLine = document.createElement('div');
@@ -1191,8 +1197,8 @@ function showImportResult(entity, stats, fileName) {
     mapKeys.forEach((k) => {
       const line = document.createElement('div');
       const idx = mapping[k];
-      const header = headers[idx] === undefined || headers[idx] === null ? '（空）' : String(headers[idx]);
-      line.textContent = (FIELD_TEXT[k] || k) + '  ←  第 ' + (idx + 1) + ' 列「' + header + '」';
+      const header = headers[idx] === undefined || headers[idx] === null ? T('（空）') : String(headers[idx]);
+      line.textContent = T('{field}  ←  第 {col} 列「{header}」', { field: FIELD_TEXT[k] || k, col: idx + 1, header });
       box.appendChild(line);
     });
     modal.appendChild(box);
@@ -1210,11 +1216,11 @@ function showImportResult(entity, stats, fileName) {
     box.style.cssText = 'background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:12px;font-size:12px;line-height:1.8;max-height:180px;overflow:auto;';
     const title = document.createElement('div');
     title.style.cssText = 'font-weight:600;margin-bottom:6px;color:var(--bad);';
-    title.textContent = '失败明细（最多显示 20 条）';
+    title.textContent = T('失败明细（最多显示 20 条）');
     box.appendChild(title);
     stats.errors.forEach((e) => {
       const d = document.createElement('div');
-      d.textContent = '第 ' + e.row + ' 行：' + e.message;
+      d.textContent = T('第 {row} 行：{msg}', { row: e.row, msg: e.message });
       box.appendChild(d);
     });
     modal.appendChild(box);
@@ -1234,13 +1240,13 @@ function showImportResult(entity, stats, fileName) {
 }
 
 async function runImport(entity, file) {
-  if (file.size > 20 * 1024 * 1024) throw new Error('文件超过 20MB，请拆分后再导入');
+  if (file.size > 20 * 1024 * 1024) throw new Error(T('文件超过 20MB，请拆分后再导入'));
   const buf = await file.arrayBuffer();
   const b64 = bytesToBase64(new Uint8Array(buf));
   const stats = await api('POST', '/api/import/' + entity, { filename: file.name, data: b64 });
   selectorsReady = false; // 主数据可能新增，账户/分类下拉需重建
   showImportResult(entity, stats, file.name);
-  toast('导入完成：新增 ' + stats.created + ' 条，跳过 ' + stats.skipped + ' 条' + (stats.failed ? '，失败 ' + stats.failed + ' 条' : ''));
+  toast(T('导入完成：新增 {a} 条，跳过 {b} 条', { a: stats.created, b: stats.skipped }) + (stats.failed ? T('，失败 {n} 条', { n: stats.failed }) : ''));
   return stats;
 }
 
@@ -1331,7 +1337,7 @@ async function loadCategories() {
       }
 
       const nm = document.createElement('span');
-      nm.textContent = it.name;
+      nm.textContent = catText(it);
       tdName.appendChild(nm);
       if (!indent && kidRows && kidRows.length) {
         const cnt = document.createElement('span');
@@ -1368,7 +1374,7 @@ async function loadCategories() {
 function openCatModal(type, item) {
   const parents = (window.__cat || []).filter(c => c.type === type && !c.parent_id && (!item || c.id !== item.id));
   const fields = [
-    { key: 'name', label: '名称（同类型下不可重名）', placeholder: '不能与其他一级/二级分类重名' },
+    { key: 'name', label: '名称（同类型下不可重名）', placeholder: T('不能与其他一级/二级分类重名') },
     { key: 'parentId', label: '父级（可选；二级分类只能属于一个一级分类）', type: 'select', options: [{ value: '', label: '（顶级）' }].concat(parents.map(p => ({ value: p.id, label: p.name }))) },
     { key: 'icon', label: '图标' }, { key: 'color', label: '颜色' },
   ];
@@ -1406,7 +1412,7 @@ function renderDupReport(d) {
   if (!d.groups.length && !d.unused.length) {
     const ok = document.createElement('div');
     ok.className = 'muted';
-    ok.textContent = '没有发现重复分类 ✓';
+    ok.textContent = T('没有发现重复分类 ✓');
     body.appendChild(ok);
     return;
   }
@@ -1415,7 +1421,7 @@ function renderDupReport(d) {
   if (d.unused.length) {
     const h = document.createElement('div');
     h.style.cssText = 'margin:14px 0 8px;font-weight:600;font-size:13px;';
-    h.textContent = `孤立顶级分类（0 交易 0 子级，共 ${d.unused.length} 个）—— 无同名可归并，可手动删除`;
+    h.textContent = T('孤立顶级分类（0 交易 0 子级，共 {n} 个）—— 无同名可归并，可手动删除', { n: d.unused.length });
     body.appendChild(h);
     const wrap = document.createElement('div');
     wrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;';
@@ -1428,7 +1434,7 @@ function renderDupReport(d) {
       del.style.cssText = 'padding:2px 7px;font-size:12px;';
       del.textContent = '删除';
       del.onclick = async () => {
-        if (!confirm(`删除孤立分类「${u.name}」？\n该分类无交易、无子级，删除不影响任何记录。`)) return;
+        if (!confirm(T('删除孤立分类「{name}」？\n该分类无交易、无子级，删除不影响任何记录。', { name: u.name }))) return;
         try { await api('DELETE', '/api/categories/' + u.id); toast('已删除「' + u.name + '」'); await loadCategories(); await scanDuplicates(); }
         catch (e) { toast('删除失败：' + e.message); }
       };
@@ -1450,7 +1456,7 @@ function dupGroupRow(g) {
     `<span class="tag">${DUP_BADGE[g.reason] || g.reason}</span><span class="muted">${g.reasonText}</span>`;
   const detail = document.createElement('div');
   detail.style.cssText = 'margin-top:5px;color:var(--muted);font-size:12px;';
-  detail.textContent = g.candidates.map(c => `${c.display || c.name}（${c.txCount} 笔${c.childCount ? '，' + c.childCount + ' 子级' : ''}）`).join('   vs   ');
+  detail.textContent = g.candidates.map(c => `${c.display || c.name}${T('（{n} 笔）', { n: c.txCount })}${c.childCount ? T('，{n} 子级', { n: c.childCount }) : ''}`).join('   vs   ');
   info.appendChild(detail);
   row.appendChild(info);
 
@@ -1459,7 +1465,7 @@ function dupGroupRow(g) {
   g.candidates.forEach(c => {
     const o = document.createElement('option');
     o.value = c.id;
-    o.textContent = '保留 ' + (c.display || c.name);
+    o.textContent = T('保留 {name}', { name: c.display || c.name });
     sel.appendChild(o);
   });
   sel.value = g.keepId;
@@ -1474,10 +1480,10 @@ function dupGroupRow(g) {
     const keep = g.candidates.find(c => c.id === keepId) || {};
     const keepLabel = keep.display || keep.name || '';
     if (!sourceIds.length) { toast('至少需要两个分类'); return; }
-    if (!confirm(`把其余 ${sourceIds.length} 个分类的交易 / 子级全部并入「${keepLabel}」，并删除这些来源分类？\n交易不会被删除，只会改变归属。`)) return;
+    if (!confirm(T('把其余 {n} 个分类的交易 / 子级全部并入「{label}」，并删除这些来源分类？\n交易不会被删除，只会改变归属。', { n: sourceIds.length, label: keepLabel }))) return;
     try {
       const r = await api('POST', '/api/categories/merge', { targetId: keepId, sourceIds });
-      toast(`已合并到「${keepLabel}」：迁移交易 ${r.moved.transactions} 笔、子级 ${r.moved.childCategories} 个`);
+      toast(T('已合并到「{label}」：迁移交易 {tx} 笔、子级 {cats} 个', { label: keepLabel, tx: r.moved.transactions, cats: r.moved.childCategories }));
       await loadCategories();
       await scanDuplicates();
     } catch (e) { toast('合并失败：' + e.message); }
@@ -1493,10 +1499,10 @@ document.getElementById('catDupAuto').onclick = async (e) => {
   try {
     const dry = await api('POST', '/api/categories/dedupe', { includeShell: true, dryRun: true });
     if (!dry.groupsHandled) { toast('没有可自动合并的重复分类'); return; }
-    const lines = dry.results.map(r => `· 保留「${r.keepName}」← ${r.merged.join('、')}`).join('\n');
-    if (!confirm(`将自动合并 ${dry.groupsHandled} 组重复分类：\n\n${lines}\n\n交易不删除，只改归属。确定继续？`)) return;
+    const lines = dry.results.map(r => `· ${T('保留「{name}」← {list}', { name: r.keepName, list: r.merged.join('、') })}`).join('\n');
+    if (!confirm(T('将自动合并 {n} 组重复分类：\n\n', { n: dry.groupsHandled }) + lines + T('\n\n交易不删除，只改归属。确定继续？'))) return;
     const r = await api('POST', '/api/categories/dedupe', { includeShell: true, dryRun: false });
-    toast(`已合并 ${r.groupsHandled} 组，迁移交易 ${r.movedTransactions} 笔`);
+    toast(T('已合并 {groups} 组，迁移交易 {tx} 笔', { groups: r.groupsHandled, tx: r.movedTransactions }));
     await loadCategories();
     await scanDuplicates();
   } catch (err) { toast('操作失败：' + err.message); }
@@ -1514,7 +1520,7 @@ async function fillBudYearOptions(keep) {
   years.add(new Date().getFullYear());
   const uniq = [...years].sort((a, b) => b - a);
   const sel = document.getElementById('budYear');
-  sel.innerHTML = uniq.map(y => `<option value="${y}">${y} 年</option>`).join('');
+  sel.innerHTML = uniq.map(y => `<option value="${y}">${T('{year} 年', { year: y })}</option>`).join('');
   const want = Number(keep) || new Date().getFullYear();
   sel.value = String(uniq.includes(want) ? want : new Date().getFullYear());
 }
@@ -1524,7 +1530,7 @@ async function loadBudgets() {
   const now = new Date();
   if (!budInit) {
     msel.innerHTML = '<option value="all">全年</option>' +
-      Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${i + 1} 月</option>`).join('');
+      Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${T('{m} 月', { m: i + 1 })}</option>`).join('');
     msel.value = String(now.getMonth() + 1);
     await fillBudYearOptions(String(now.getFullYear()));
     budInit = true;
@@ -1540,7 +1546,7 @@ async function loadBudgets() {
     `<div class="s">已用<b class="${(s.actual || 0) > (s.budget || 0) ? 'expense' : ''}">${fmt(s.actual)}</b></div>` +
     `<div class="s">剩余<b class="${(s.remaining || 0) < 0 ? 'expense' : 'income'}">${fmt(s.remaining)}</b></div>` +
     `<div class="s">整体使用率<b class="${(s.ratio || 0) > 1 ? 'expense' : ''}">${pct(s.ratio)}</b></div>` +
-    `<div class="s">预算条数<b>年 ${s.yearlyCount || 0} / 月 ${s.monthlyCount || 0}</b></div>`;
+    `<div class="s">${T('预算条数')}<b>${T('年 {a} / 月 {b}', { a: s.yearlyCount || 0, b: s.monthlyCount || 0 })}</b></div>`;
 
   renderBudgetRows(d.rows || []);
 }
@@ -1558,15 +1564,15 @@ function renderBudgetRows(rows) {
   const makeRow = (r, isSub) => {
     const tr = document.createElement('tr');
     if (isSub) tr.className = 'sub-row';
-    const label = isSub ? `　└ ${r.monthNum} 月预算` : r.category;
-    tr.innerHTML = `<td>${label}</td><td>${r.period === 'MONTHLY' ? '月度' : '年度'}</td>` +
+    const label = isSub ? `　└ ${T('{m} 月预算', { m: r.monthNum })}` : r.category;
+    tr.innerHTML = `<td>${label}</td><td>${r.period === 'MONTHLY' ? T('月度') : T('年度')}</td>` +
       `<td style="text-align:right;">${fmt(r.amount)}</td>` +
       `<td style="text-align:right;">${fmt(r.actual)}</td>` +
       `<td style="text-align:right;" class="${r.remaining < 0 ? 'expense' : ''}">${fmt(r.remaining)}</td>` +
       `<td>${budBar(r.ratio)}<span class="muted" style="font-size:11px;">${pctText(r.ratio)}</span></td>`;
     const td = document.createElement('td'); td.className = 'row-actions';
     if (!isSub) {
-      const addM = document.createElement('button'); addM.className = 'btn'; addM.textContent = '+ 月预算';
+      const addM = document.createElement('button'); addM.className = 'btn'; addM.textContent = T('+ 月预算');
       addM.onclick = () => openBudgetModal(null, { category: r.category, period: 'MONTHLY', year: r.year, month: now.getMonth() + 1 });
       td.appendChild(addM);
     }
@@ -1574,8 +1580,8 @@ function renderBudgetRows(rows) {
     e.onclick = () => openBudgetModal(r);
     const del = document.createElement('button'); del.className = 'btn danger'; del.textContent = '删除';
     del.onclick = async () => {
-      const label2 = r.period === 'MONTHLY' ? (r.month + ' 月度') : '年度';
-      if (!confirm(`删除「${r.category}」的${label2}预算？`)) return;
+      const label2 = r.period === 'MONTHLY' ? T('{m} 月度', { m: r.month }) : T('年度');
+      if (!confirm(T('删除「{cat}」的{budget}预算？', { cat: r.category, budget: label2 }))) return;
       try { await api('DELETE', '/api/budgets/' + r.id); loadBudgets(); } catch (err) { toast(err.message); }
     };
     td.append(e, del); tr.appendChild(td); body.appendChild(tr);
@@ -1592,11 +1598,11 @@ async function openBudgetModal(item, preset) {
   const defPeriod = item ? item.period : ((preset && preset.period) || 'YEARLY');
   const defMonth = item ? (item.monthNum || now.getMonth() + 1) : ((preset && preset.month) || now.getMonth() + 1);
   const fields = [
-    { key: 'category', label: '一级分类', type: 'select', options: cats.map(c => ({ value: c.name, label: c.name })) },
+    { key: 'category', label: '一级分类', type: 'select', options: cats.map(c => ({ value: c.name, label: catText(c) })) },
     { key: 'amount', label: '预算金额', type: 'number' },
     { key: 'period', label: '周期', type: 'select', options: [{ value: 'YEARLY', label: '年度预算' }, { value: 'MONTHLY', label: '月度预算' }] },
     { key: 'year', label: '年份', type: 'number' },
-    { key: 'month', label: '月份（月度预算用）', type: 'select', options: [{ value: '', label: '（年度预算不填）' }].concat(Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: `${i + 1} 月` }))) },
+    { key: 'month', label: '月份（月度预算用）', type: 'select', options: [{ value: '', label: T('（年度预算不填）') }].concat(Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: T('{m} 月', { m: i + 1 }) }))) },
   ];
   const values = {
     category: item ? item.category : ((preset && preset.category) || cats[0].name),
@@ -1666,7 +1672,7 @@ function renderAccounts() {
     const archBtn = document.createElement('button'); archBtn.className = 'btn'; archBtn.textContent = a.archived ? '恢复' : '归档';
     archBtn.onclick = async () => { await api('PUT', '/api/accounts/' + a.id, { archived: a.archived ? 0 : 1 }); loadAccounts(); };
     const delBtn = document.createElement('button'); delBtn.className = 'btn danger'; delBtn.textContent = '删除';
-    delBtn.onclick = async () => { if (confirm('确认删除账户「' + a.name + '」？（无交易引用时方可删除）')) { try { await api('DELETE', '/api/accounts/' + a.id); loadAccounts(); } catch (err) { toast(err.message); } } };
+    delBtn.onclick = async () => { if (confirm(T('确认删除账户「{name}」？（无交易引用时方可删除）', { name: a.name }))) { try { await api('DELETE', '/api/accounts/' + a.id); loadAccounts(); } catch (err) { toast(err.message); } } };
     td.append(editBtn, archBtn, delBtn); tr.appendChild(td); body.appendChild(tr);
   });
 
@@ -1675,10 +1681,10 @@ function renderAccounts() {
   const total = list.reduce((s, a) => s + Number(a.balance || 0), 0);
   const foreign = list.filter(a => (a.currency || 'CNY') !== 'CNY');
   const note = foreign.length
-    ? `<span class="muted" style="font-size:12px;">（含 ${foreign.length} 个非人民币账户，未按汇率折算）</span>`
+    ? `<span class="muted" style="font-size:12px;">${T('（含 {n} 个非人民币账户，未按汇率折算）', { n: foreign.length })}</span>`
     : '';
   foot.innerHTML = list.length
-    ? `<tr><td colspan="4" style="font-weight:600;">合计 <span class="muted" style="font-weight:400;">（${ftype ? (ACC_TYPE_TEXT[ftype] || ftype) : '全部类型'}，${list.length} 个账户）</span></td>
+    ? `<tr><td colspan="4" style="font-weight:600;">${T('合计')} <span class="muted" style="font-weight:400;">${T('（{type}，{n} 个账户）', { type: ftype ? (ACC_TYPE_TEXT[ftype] || ftype) : T('全部类型'), n: list.length })}</span></td>
        <td style="text-align:right;font-weight:600;">${fmt(total)}</td><td colspan="3">${note}</td></tr>`
     : '';
 }
@@ -1717,10 +1723,10 @@ async function editAccount(a) {
     name: a.name, type: a.type, currency: a.currency || 'CNY',
     cardNo: a.cardNo || '', note: a.note || '', balance: a.balance,
   };
-  openModal('编辑账户 · ' + a.name, fields, values, async (body) => {
+  openModal(T('编辑账户 · {name}', { name: a.name }), fields, values, async (body) => {
     const r = await api('PUT', '/api/accounts/' + a.id, body);
     if (r && r.adjustment) {
-      toast(`余额已调整，并记了一笔${r.adjustment.type === 'INCOME' ? '收入' : '支出'} ${fmt(r.adjustment.amount)}（${r.adjustment.category}）`);
+      toast(T('余额已调整，并记了一笔{type} {amount}（{category}）', { type: r.adjustment.type === 'INCOME' ? T('收入') : T('支出'), amount: fmt(r.adjustment.amount), category: r.adjustment.category }));
     } else {
       toast('已保存');
     }
@@ -1742,7 +1748,7 @@ async function loadSelectors() {
   window.__pro = sel.projects || [];
   window.__cat = (cat.categories || [])
     .map((c) => ({ ...c, used: usedById.get(c.id) || 0 }))
-    .sort((a, b) => b.used - a.used || String(a.name).localeCompare(String(b.name), 'zh'));
+    .sort((a, b) => b.used - a.used || String(a.name).localeCompare(String(b.name), LN));
   fillAccountSelect(document.getElementById('tAccount'));
   fillAccountSelect(document.getElementById('tToAccount'));
   fillMemberSelect(); fillMerchantSelect(); fillProjectSelect();
@@ -1764,7 +1770,7 @@ function fillCat1Select(selectedName) {
   const s = document.getElementById('tCat1'); const type = document.getElementById('tType').value;
   s.innerHTML = '';
   const tops = (window.__cat || []).filter(c => c.type === type && !c.parent_id);
-  tops.forEach(c => { const o = document.createElement('option'); o.value = c.name; o.dataset.id = c.id; o.textContent = c.name; s.appendChild(o); });
+  tops.forEach(c => { const o = document.createElement('option'); o.value = c.name; o.dataset.id = c.id; o.textContent = catText(c); s.appendChild(o); });
   if (!tops.length) { const o = document.createElement('option'); o.value = ''; o.textContent = '（暂无一级分类）'; s.appendChild(o); }
   if (selectedName) s.value = selectedName;
   fillCat2Select();
@@ -1774,7 +1780,7 @@ function fillCat2Select(selectedName) {
   const opt = document.getElementById('tCat1').selectedOptions[0];
   const pid = opt ? opt.dataset.id : '';
   s.innerHTML = '<option value="">（不选二级）</option>';
-  (window.__cat || []).filter(c => c.parent_id === pid).forEach(c => { const o = document.createElement('option'); o.value = c.name; o.textContent = c.name; s.appendChild(o); });
+  (window.__cat || []).filter(c => c.parent_id === pid).forEach(c => { const o = document.createElement('option'); o.value = c.name; o.textContent = catText(c); s.appendChild(o); });
   if (selectedName) s.value = selectedName;
 }
 // 编辑既有记录时按分类名回填 一级/二级
@@ -1829,7 +1835,7 @@ function fillFilterSelects() {
   (window.__cat || []).filter(c => !c.parent_id).forEach(c => {
     const o = document.createElement('option');
     o.value = c.id;
-    o.textContent = c.name + (c.type === 'INCOME' ? '（收）' : '（支）');
+    o.textContent = catText(c) + (c.type === 'INCOME' ? '（收）' : '（支）');
     f1.appendChild(o);
   });
   if (keep1 && [...f1.options].some(o => o.value === keep1)) f1.value = keep1;
@@ -1847,7 +1853,7 @@ function fillFilterCat2(keep) {
     const o = document.createElement('option');
     o.value = c.id;
     const parent = pid ? null : all.find(x => x.id === c.parent_id);
-    o.textContent = parent ? parent.name + ' / ' + c.name : c.name;
+    o.textContent = parent ? catText(parent) + ' / ' + catText(c) : catText(c);
     f2.appendChild(o);
   });
   const want = keep !== undefined ? keep : f2.value;
@@ -1884,7 +1890,7 @@ function initYearOptions() {
   for (let y = 2024; y <= 2035; y++) {
     const o = document.createElement('option');
     o.value = String(y);
-    o.textContent = y + ' 年' + (y === nowY ? '（今年）' : '');
+    o.textContent = T('{year} 年', { year: y }) + (y === nowY ? T('（今年）') : '');
     sel.appendChild(o);
   }
   // 默认本年：年份下拉与日期区间是同一件事的两种表达，初始化时把区间同步成整年
@@ -1980,21 +1986,21 @@ function renderPager(total) {
     if (e && e.key && e.key !== 'Enter') return;      // 桩环境不带 key 时当作回车
     const v = Math.trunc(Number(inp.value));
     if (v >= 1 && v <= pages) gotoPage(v);
-    else { inp.value = String(txPage); toast(`页码超出范围（1 ~ ${pages}）`); }
+    else { inp.value = String(txPage); toast(T('页码超出范围（1 ~ {pages}）', { pages })); }
   });
   goto.appendChild(inp);
-  const lbl2 = document.createElement('span'); lbl2.textContent = '页'; goto.appendChild(lbl2);
+  const lbl2 = document.createElement('span'); lbl2.textContent = T('页'); goto.appendChild(lbl2);
   box.appendChild(goto);
 
   const tot = document.createElement('span');
   tot.className = 'tot';
-  tot.textContent = `共 ${total} 条 / ${pages} 页`;
+  tot.textContent = T('共 {n} 条 / {pages} 页', { n: total, pages });
   box.appendChild(tot);
 
   const sel = document.createElement('select');
   TX_PAGE_SIZES.forEach((n) => {
     const o = document.createElement('option');
-    o.value = String(n); o.textContent = n + ' 条/页';
+    o.value = String(n); o.textContent = T('{n} 条/页', { n });
     sel.appendChild(o);
   });
   sel.value = String(txPageSize);
@@ -2062,11 +2068,11 @@ async function loadTx() {
     const all = d.sum || { income: sumIn, expense: sumOut };
     const sumRow = (label, cnt, inc, exp, cls) =>
       `<tr class="${cls}"><td colspan="10" style="font-weight:600;">${label}` +
-      ` <span class="muted" style="font-weight:400;">（${cnt} 笔）</span></td>` +
+      ` <span class="muted" style="font-weight:400;">${T('（{n} 笔）', { n: cnt })}</span></td>` +
       `<td colspan="2" style="text-align:right;white-space:nowrap;">` +
       `<span class="income">+${fmt(inc)}</span>　<span class="expense">-${fmt(exp)}</span></td><td></td></tr>`;
-    foot.innerHTML = sumRow('本页合计', d.transactions.length, sumIn, sumOut, 'sum-page') +
-      sumRow('全部合计', total, all.income, all.expense, 'sum-all');
+    foot.innerHTML = sumRow(T('本页合计'), d.transactions.length, sumIn, sumOut, 'sum-page') +
+      sumRow(T('全部合计'), total, all.income, all.expense, 'sum-all');
   }
 
   renderPager(total);
@@ -2144,19 +2150,19 @@ async function loadReports() {
     `<div class="s">当前筛选<b style="font-size:12px;font-weight:400;">${bits.join(' · ')}</b></div>`;
 
   // 分类两张图口径固定；四个维度各拆成「收入 / 支出」两张，口径不再由「类型」推导
-  repCharts.income = drawDoughnut('repIncome', repCharts.income, repItems(d.incomeByCategory, 'income'), '所选条件下无收入');
-  repCharts.expense = drawDoughnut('repExpense', repCharts.expense, repItems(d.expenseByCategory, 'expense'), '所选条件下无支出');
+  repCharts.income = drawDoughnut('repIncome', repCharts.income, repItems(d.incomeByCategory, 'income'), T('所选条件下无收入'));
+  repCharts.expense = drawDoughnut('repExpense', repCharts.expense, repItems(d.expenseByCategory, 'expense'), T('所选条件下无支出'));
   const dims = [
-    { key: 'Account', rows: d.byAccount, label: '账户' },
-    { key: 'Member', rows: d.byMember, label: '成员' },
-    { key: 'Merchant', rows: d.byMerchant, label: '商家' },
-    { key: 'Project', rows: d.byProject, label: '项目' },
+    { key: 'Account', rows: d.byAccount, empty: { income: T('所选条件下无账户收入'), expense: T('所选条件下无账户支出') } },
+    { key: 'Member', rows: d.byMember, empty: { income: T('所选条件下无成员收入'), expense: T('所选条件下无成员支出') } },
+    { key: 'Merchant', rows: d.byMerchant, empty: { income: T('所选条件下无商家收入'), expense: T('所选条件下无商家支出') } },
+    { key: 'Project', rows: d.byProject, empty: { income: T('所选条件下无项目收入'), expense: T('所选条件下无项目支出') } },
   ];
-  dims.forEach(({ key, rows, label }) => {
+  dims.forEach(({ key, rows, empty }) => {
     repCharts[key + 'Income'] = drawDoughnut('rep' + key + 'Income', repCharts[key + 'Income'],
-      repItems(rows, 'income'), '所选条件下无' + label + '收入');
+      repItems(rows, 'income'), empty.income);
     repCharts[key + 'Expense'] = drawDoughnut('rep' + key + 'Expense', repCharts[key + 'Expense'],
-      repItems(rows, 'expense'), '所选条件下无' + label + '支出');
+      repItems(rows, 'expense'), empty.expense);
   });
 }
 

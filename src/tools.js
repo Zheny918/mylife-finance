@@ -7,9 +7,51 @@
  * 多用户：所有写/读均按 args.userId 隔离，缺省 'default'（本地单用户 / Octop 未注入时）。
  */
 const { db, uid, getOrCreate, ensure, getName, normalizeDate, seedCategoriesIfEmpty } = require('./db');
+const { canonicalCategoryName, categoryEnName } = require('./db');
 const { buildDashboard, computeBalances } = require('./dashboard');
+const i18n = require('./i18n');
+const { err } = i18n;
+
+/**
+ * 分类名解析（MCP 侧统一入口）。
+ *
+ * 认三种写法：
+ *   '餐饮'            中文名（库里的规范名，也是历史数据的形态）
+ *   'Dining Out'      英文名 → 映射回「外出美食」，不会新建英文分类
+ *   'Food & Drink/外出美食'  或 'Food & Drink > Dining Out'  一级/二级路径
+ *
+ * 为什么不直接按传进来的名字新建：同一个概念一旦分裂成中文、英文两条分类，
+ * 报表会拆成两根柱子、预算也各算一半，事后只能靠查重合并收拾。
+ */
+function resolveCategoryId(userId, rawName, type) {
+  const raw = String(rawName === undefined || rawName === null ? '' : rawName).trim();
+  if (!raw) return null;
+  const parts = raw.split(/\s*(?:\/|>)\s*/).filter(Boolean);
+  if (parts.length <= 1) {
+    const zh = canonicalCategoryName(raw);
+    return getOrCreate('categories', { name: zh, type }, { name_en: categoryEnName(zh) }, userId);
+  }
+  const parentZh = canonicalCategoryName(parts[0]);
+  const leafZh = canonicalCategoryName(parts.slice(1).join('/'));
+  const parentId = getOrCreate(
+    'categories',
+    { name: parentZh, type, parent_id: null },
+    { name_en: categoryEnName(parentZh) },
+    userId
+  );
+  return getOrCreate('categories', { name: leafZh, type, parent_id: parentId }, { name_en: categoryEnName(leafZh) }, userId);
+}
 
 const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+
+/**
+ * 排序用 locale。
+ * 别硬编码 'zh'：英文部署里把 'zh' 当 locale 会让所有中文名排到最前/最后，
+ * 英文用户看到的顺序会很怪。跟着 MYLF_LANG（或请求语言）走即可。
+ */
+function collate(lang) {
+  return i18n.htmlLang(lang || i18n.defaultLang()) === 'en' ? 'en' : 'zh';
+}
 
 /** 'HH:MM' / 'HH:MM:SS' / 'H:MM' → 'HH:MM:SS'；无法识别返回 null */
 function normTime(v) {
@@ -94,16 +136,16 @@ function getTransaction(id) {
 
 // ---------- 记账 ----------
 function txAdd(args) {
-  if (!args.account) throw new Error('account（账户）为必填，例如 "招商银行"');
-  if (args.amount === undefined || args.amount === null || isNaN(Number(args.amount))) throw new Error('amount（金额）为必填数字');
+  if (!args.account) throw err('account（账户）为必填，例如 "招商银行"');
+  if (args.amount === undefined || args.amount === null || isNaN(Number(args.amount))) throw err('amount（金额）为必填数字');
   const userId = args.userId || 'default';
   const type = String(args.type || 'EXPENSE').toUpperCase();
-  if (!['INCOME', 'EXPENSE', 'TRANSFER'].includes(type)) throw new Error('type 必须是 INCOME / EXPENSE / TRANSFER');
+  if (!['INCOME', 'EXPENSE', 'TRANSFER'].includes(type)) throw err('type 必须是 INCOME / EXPENSE / TRANSFER');
   const accountId = getOrCreate('accounts', { name: args.account }, { type: args.accountType || 'OTHER' }, userId);
   let categoryId = null;
   if (args.category) {
     const catType = type === 'INCOME' ? 'INCOME' : 'EXPENSE';
-    categoryId = getOrCreate('categories', { name: args.category, type: catType }, {}, userId);
+    categoryId = resolveCategoryId(userId, args.category, catType);
   }
   let toAccountId = null;
   if (type === 'TRANSFER' && args.toAccount) {
@@ -152,7 +194,7 @@ function txList(args) {
     if (!ids.length) where.push('1=0');
     else { where.push(`t.category_id IN (${ids.map(() => '?').join(',')})`); vals.push(...ids); }
   } else if (args.category) {
-    const ids = categoryIdsByName(userId, args.category, typeFilter);
+    const ids = categoryIdsByName(userId, canonicalCategoryName(args.category), typeFilter);
     if (!ids.length) where.push('1=0');
     else { where.push(`t.category_id IN (${ids.map(() => '?').join(',')})`); vals.push(...ids); }
   }
@@ -206,15 +248,15 @@ function txList(args) {
 }
 
 function txUpdate(args) {
-  if (!args.id) throw new Error('id 必填');
+  if (!args.id) throw err('id 必填');
   const existing = db.prepare('SELECT * FROM transactions WHERE id = ?').get(args.id);
-  if (!existing) throw new Error('未找到交易 ' + args.id);
+  if (!existing) throw err('未找到交易 {id}', { id: args.id });
   const userId = args.userId || 'default';
   const sets = [];
   const vals = [];
   if (args.account) { sets.push('account_id = ?'); vals.push(getOrCreate('accounts', { name: args.account }, { type: args.accountType || 'OTHER' }, userId)); }
   if (args.toAccount !== undefined) { sets.push('to_account_id = ?'); vals.push(args.toAccount ? getOrCreate('accounts', { name: args.toAccount }, { type: args.toAccountType || 'OTHER' }, userId) : null); }
-  if (args.category) { const ct = (args.type ? String(args.type).toUpperCase() : existing.type) === 'INCOME' ? 'INCOME' : 'EXPENSE'; sets.push('category_id = ?'); vals.push(getOrCreate('categories', { name: args.category, type: ct }, {}, userId)); }
+  if (args.category) { const ct = (args.type ? String(args.type).toUpperCase() : existing.type) === 'INCOME' ? 'INCOME' : 'EXPENSE'; sets.push('category_id = ?'); vals.push(resolveCategoryId(userId, args.category, ct)); }
   if (args.type) { sets.push('type = ?'); vals.push(String(args.type).toUpperCase()); }
   if (args.amount !== undefined) { sets.push('amount = ?'); vals.push(Number(args.amount)); }
   if (args.description !== undefined) { sets.push('description = ?'); vals.push(args.description); }
@@ -230,14 +272,14 @@ function txUpdate(args) {
   if (args.member !== undefined) { sets.push('member_id = ?'); vals.push(args.member ? getOrCreate('members', { name: args.member }, {}, userId) : null); }
   if (args.merchant !== undefined) { sets.push('merchant_id = ?'); vals.push(args.merchant ? getOrCreate('merchants', { name: args.merchant }, {}, userId) : null); }
   if (args.project !== undefined) { sets.push('project_id = ?'); vals.push(args.project ? getOrCreate('projects', { name: args.project }, {}, userId) : null); }
-  if (!sets.length) return { ok: true, transaction: getTransaction(args.id), note: '无字段变更' };
+  if (!sets.length) return { ok: true, transaction: getTransaction(args.id), note: i18n.t('无字段变更') };
   vals.push(args.id);
   db.prepare(`UPDATE transactions SET ${sets.join(', ')} WHERE id = ?`).run(...vals);
   return { ok: true, transaction: getTransaction(args.id) };
 }
 
 function txDelete(args) {
-  if (!args.id) throw new Error('id 必填');
+  if (!args.id) throw err('id 必填');
   db.prepare('DELETE FROM transactions WHERE id = ?').run(args.id);
   return { ok: true, deleted: args.id };
 }
@@ -251,10 +293,10 @@ function accView(r) {
 }
 
 function accountAdd(args) {
-  if (!args.name) throw new Error('name 必填');
+  if (!args.name) throw err('name 必填');
   const userId = args.userId || 'default';
   const dup = db.prepare('SELECT * FROM accounts WHERE user_id = ? AND name = ?').get(userId, args.name);
-  if (dup) return { ok: true, account: accView(dup), note: '已存在（未修改，卡号/备注请用编辑补充）' };
+  if (dup) return { ok: true, account: accView(dup), note: i18n.t('已存在（未修改，卡号/备注请用编辑补充）') };
   const id = uid();
   db.prepare('INSERT INTO accounts (id, user_id, name, type, balance, currency, icon, color, card_no, note) VALUES (?,?,?,?,?,?,?,?,?,?)')
     .run(id, userId, args.name, args.type || 'OTHER', Number(args.balance) || 0, args.currency || 'CNY',
@@ -296,15 +338,15 @@ function accountComputedBalance(userId, accountId) {
  * adjustBalance:false 时才直接改期初余额（导入期初数据这类场景用）。
  */
 function accountUpdate(args) {
-  if (!args.id) throw new Error('id 必填');
+  if (!args.id) throw err('id 必填');
   const userId = args.userId || 'default';
   const existing = db.prepare('SELECT * FROM accounts WHERE id = ? AND user_id = ?').get(args.id, userId);
-  if (!existing) throw new Error('未找到账户 ' + args.id);
+  if (!existing) throw err('未找到账户 {id}', { id: args.id });
   const sets = [];
   const vals = [];
   if (args.name !== undefined) {
     const dup = db.prepare('SELECT id FROM accounts WHERE user_id = ? AND name = ? AND id <> ?').get(userId, args.name, args.id);
-    if (dup) throw new Error('该用户下已存在同名账户：' + args.name);
+    if (dup) throw err('该用户下已存在同名账户：{name}', { name: args.name });
     sets.push('name = ?'); vals.push(args.name);
   }
   if (args.type !== undefined) { sets.push('type = ?'); vals.push(args.type); }
@@ -320,7 +362,7 @@ function accountUpdate(args) {
   let adjustment = null;
   if (args.balance !== undefined && args.balance !== null && args.balance !== '') {
     const want = Number(args.balance);
-    if (!isFinite(want)) throw new Error('balance 必须是数字');
+    if (!isFinite(want)) throw err('balance 必须是数字');
     if (args.adjustBalance === false) {
       sets.push('balance = ?'); vals.push(want);
     } else {
@@ -329,10 +371,10 @@ function accountUpdate(args) {
       if (Math.abs(delta) >= 0.01) {
         const isUp = delta > 0;
         const catName = isUp ? '其他收入' : '其他费用';
-        const catId = getOrCreate('categories', { name: catName, type: isUp ? 'INCOME' : 'EXPENSE' }, {}, userId);
+        const catId = resolveCategoryId(userId, catName, isUp ? 'INCOME' : 'EXPENSE');
         const now = localNow();
         const txId = uid();
-        const desc = args.adjustNote || `余额调整：${round2(cur)} → ${round2(want)}`;
+        const desc = args.adjustNote || i18n.t('余额调整：{from} → {to}', { from: round2(cur), to: round2(want) });
         db.prepare('INSERT INTO transactions (id,user_id,account_id,category_id,type,amount,description,date,time) VALUES (?,?,?,?,?,?,?,?,?)')
           .run(txId, userId, args.id, catId, isUp ? 'INCOME' : 'EXPENSE', Math.abs(delta), desc, now.date, now.time);
         adjustment = { id: txId, type: isUp ? 'INCOME' : 'EXPENSE', amount: Math.abs(delta), category: catName, description: desc, date: now.date, time: now.time };
@@ -345,7 +387,7 @@ function accountUpdate(args) {
       ok: true,
       account: accView(db.prepare('SELECT * FROM accounts WHERE id = ?').get(args.id)),
       adjustment,
-      note: adjustment ? '已生成余额调整流水' : '无字段变更',
+      note: adjustment ? i18n.t('已生成余额调整流水') : i18n.t('无字段变更'),
     };
   }
   vals.push(args.id);
@@ -354,12 +396,12 @@ function accountUpdate(args) {
 }
 
 function accountDelete(args) {
-  if (!args.id) throw new Error('id 必填');
+  if (!args.id) throw err('id 必填');
   const userId = args.userId || 'default';
   const existing = db.prepare('SELECT * FROM accounts WHERE id = ? AND user_id = ?').get(args.id, userId);
-  if (!existing) throw new Error('未找到账户 ' + args.id);
+  if (!existing) throw err('未找到账户 {id}', { id: args.id });
   const used = db.prepare('SELECT COUNT(*) c FROM transactions WHERE (account_id = ? OR to_account_id = ?)').get(args.id, args.id).c;
-  if (used > 0) throw new Error('该账户下尚有 ' + used + ' 笔交易，无法删除（可改为归档）。');
+  if (used > 0) throw err('该账户下尚有 {n} 笔交易，无法删除（可改为归档）。', { n: used });
   db.prepare('DELETE FROM accounts WHERE id = ?').run(args.id);
   return { ok: true, deleted: args.id };
 }
@@ -369,8 +411,9 @@ function accountDelete(args) {
 // 「食品酒水/三餐」与「居家生活/三餐」不允许并存，否则按名字记账、筛分类都会出现歧义
 // （tx_add 只传名字时无从判断该挂哪个父级）。
 // 注：catNormName 定义在本文件靠后，function 声明会提升，此处可直接调用。
-function catTypeText(t) {
-  return String(t).toUpperCase() === 'INCOME' ? '收入' : '支出';
+// 分类类型的可读文案（可传 lang，供错误消息在渲染时按请求语言产出）
+function catTypeText(t, lang) {
+  return String(t).toUpperCase() === 'INCOME' ? i18n.t('收入', null, lang) : i18n.t('支出', null, lang);
 }
 
 // 按归一化名称（全角转半角、去空白、小写）在同一 user+type 内找同名分类
@@ -385,27 +428,37 @@ function categoryNameConflict(userId, type, name, excludeId) {
   return rows.find((r) => r.id !== excludeId && catNormName(r.name) === norm) || null;
 }
 
-function catDisplay(r) {
-  return r.parent_id ? `已挂在「${r.parent_name || '未知一级分类'}」下` : '是一级分类';
+function catDisplay(r, lang) {
+  return r.parent_id
+    ? i18n.t('已挂在「{parent}」下', { parent: r.parent_name || i18n.t('未知一级分类', null, lang) }, lang)
+    : i18n.t('是一级分类', null, lang);
 }
 
 function categoryAdd(args) {
-  if (!args.name) throw new Error('name 必填');
-  if (!args.type) throw new Error('type 必填（INCOME / EXPENSE）');
+  if (!args.name) throw err('name 必填');
+  if (!args.type) throw err('type 必填（INCOME / EXPENSE）');
   const userId = args.userId || 'default';
-  const name = String(args.name).trim();
-  if (!name) throw new Error('name 不能只有空白字符');
+  // 传英文名（'Dining Out'）就落到同一条中文分类上，不新建第二条
+  const rawName = String(args.name).trim();
+  const name = canonicalCategoryName(rawName);
+  // 英文名映射过 ⇒ 这条分类本来就存在，重名时应当复用而不是报错
+  const mappedFromEn = rawName !== name;
+  if (!name) throw err('name 不能只有空白字符');
   const type = String(args.type).toUpperCase();
-  if (!['INCOME', 'EXPENSE'].includes(type)) throw new Error('type 必须是 INCOME 或 EXPENSE');
+  if (!['INCOME', 'EXPENSE'].includes(type)) throw err('type 必须是 INCOME 或 EXPENSE');
   const parentId = args.parentId || null;
 
   // 父级必须是「本账户 + 同收支类型」的一级分类：避免出现三级嵌套，也避免跨类型挂载
   if (parentId) {
     const parent = db.prepare('SELECT * FROM categories WHERE id = ? AND user_id = ?').get(parentId, userId);
-    if (!parent) throw new Error('父级分类不存在：' + parentId);
-    if (parent.parent_id) throw new Error(`父级分类「${parent.name}」本身是二级分类，分类最多两级，不能再往下挂子级。`);
+    if (!parent) throw err('父级分类不存在：{id}', { id: parentId });
+    if (parent.parent_id) throw err('父级分类「{name}」本身是二级分类，分类最多两级，不能再往下挂子级。', { name: parent.name });
     if (parent.type !== type) {
-      throw new Error(`父级分类「${parent.name}」是${catTypeText(parent.type)}分类，与本次新增的${catTypeText(type)}分类不一致。`);
+      throw err('父级分类「{name}」是{parentType}分类，与本次新增的{type}分类不一致。', {
+        name: parent.name,
+        parentType: (lang) => catTypeText(parent.type, lang),
+        type: (lang) => catTypeText(type, lang),
+      });
     }
   }
 
@@ -413,23 +466,37 @@ function categoryAdd(args) {
   if (conflict) {
     // 同父级同名 = 重复提交，直接返回既有分类（导入、重试、双击都友好）
     if ((conflict.parent_id || null) === parentId) {
-      return { ok: true, category: db.prepare('SELECT * FROM categories WHERE id = ?').get(conflict.id), note: '已存在同名同父级分类' };
+      return { ok: true, category: db.prepare('SELECT * FROM categories WHERE id = ?').get(conflict.id), note: i18n.t('已存在同名同父级分类') };
     }
-    throw new Error(
-      `已存在${catTypeText(type)}分类「${conflict.name}」（${catDisplay(conflict)}）。` +
-      `同一个名称只能有一个分类：二级分类名必须全局唯一，不能同时挂在不同一级分类下。` +
-      `请换个名字，或先在「分类管理 → 查重合并」里把这两个分类合并。`
+    if (mappedFromEn) {
+      // 英文名解析（可能带「一级/二级」路径里的父级差异）本该命中既有分类，直接复用
+      return {
+        ok: true,
+        category: db.prepare('SELECT * FROM categories WHERE id = ?').get(conflict.id),
+        note: i18n.t('已存在（英文名解析到既有分类）'),
+      };
+    }
+    throw err(
+      '已存在{type}分类「{name}」（{display}）。同一个名称只能有一个分类：二级分类名必须全局唯一，不能同时挂在不同一级分类下。请换个名字，或先在「分类管理 → 查重合并」里把这两个分类合并。',
+      {
+        type: (lang) => catTypeText(type, lang),
+        name: conflict.name,
+        display: (lang) => catDisplay(conflict, lang),
+      }
     );
   }
 
   const id = uid();
   try {
-    db.prepare('INSERT INTO categories (id, user_id, name, type, parent_id, icon, color) VALUES (?,?,?,?,?,?,?)')
-      .run(id, userId, name, type, parentId, args.icon || null, args.color || null);
+    db.prepare('INSERT INTO categories (id, user_id, name, type, parent_id, icon, color, name_en) VALUES (?,?,?,?,?,?,?,?)')
+      .run(id, userId, name, type, parentId, args.icon || null, args.color || null, args.nameEn || categoryEnName(name));
   } catch (e) {
     // 并发下两个请求可能同时通过上面的检查，靠唯一索引兜住，把英文约束错误翻成人话
     if (/UNIQUE constraint failed/i.test(e.message)) {
-      throw new Error(`已存在同名${catTypeText(type)}分类「${name}」，同一个名称只能有一个分类（不能同时挂在不同一级分类下）。`);
+      throw err('已存在同名{type}分类「{name}」，同一个名称只能有一个分类（不能同时挂在不同一级分类下）。', {
+        type: (lang) => catTypeText(type, lang),
+        name,
+      });
     }
     throw e;
   }
@@ -443,12 +510,12 @@ function categoryList(args) {
   const vals = [userId];
   if (args.type) { sql += ' AND c.type = ?'; vals.push(String(args.type).toUpperCase()); }
   sql += ' ORDER BY c.sort_order, c.name';
-  const rows = db.prepare(sql).all(...vals);
+  const rows = db.prepare(sql).all(...vals).map((r) => ({ ...r, nameEn: r.name_en || null }));
   return { count: rows.length, categories: rows };
 }
 
 function memberAdd(args) {
-  if (!args.name) throw new Error('name 必填');
+  if (!args.name) throw err('name 必填');
   const userId = args.userId || 'default';
   const id = getOrCreate('members', { name: args.name }, {}, userId);
   return { ok: true, member: db.prepare('SELECT * FROM members WHERE id = ?').get(id) };
@@ -461,10 +528,10 @@ function memberList(args) {
 }
 
 function merchantAdd(args) {
-  if (!args.name) throw new Error('name 必填');
+  if (!args.name) throw err('name 必填');
   const userId = args.userId || 'default';
   const dup = db.prepare('SELECT id FROM merchants WHERE user_id = ? AND name = ?').get(userId, args.name);
-  if (dup) return { ok: true, merchant: db.prepare('SELECT * FROM merchants WHERE id = ?').get(dup.id), note: '已存在' };
+  if (dup) return { ok: true, merchant: db.prepare('SELECT * FROM merchants WHERE id = ?').get(dup.id), note: i18n.t('已存在') };
   const id = uid();
   db.prepare('INSERT INTO merchants (id, user_id, name, category, icon, color) VALUES (?,?,?,?,?,?)')
     .run(id, userId, args.name, args.category || null, args.icon || null, args.color || null);
@@ -477,31 +544,31 @@ function merchantList(args) {
   return { count: rows.length, merchants: rows };
 }
 function merchantUpdate(args) {
-  if (!args.id) throw new Error('id 必填');
+  if (!args.id) throw err('id 必填');
   const userId = args.userId || 'default';
   const existing = db.prepare('SELECT * FROM merchants WHERE id = ? AND user_id = ?').get(args.id, userId);
-  if (!existing) throw new Error('未找到商家 ' + args.id);
+  if (!existing) throw err('未找到商家 {id}', { id: args.id });
   const sets = []; const vals = [];
   if (args.name !== undefined) {
     const dup = db.prepare('SELECT id FROM merchants WHERE user_id = ? AND name = ? AND id <> ?').get(userId, args.name, args.id);
-    if (dup) throw new Error('该用户下已存在同名商家：' + args.name);
+    if (dup) throw err('该用户下已存在同名商家：{name}', { name: args.name });
     sets.push('name = ?'); vals.push(args.name);
   }
   if (args.category !== undefined) { sets.push('category = ?'); vals.push(args.category || null); }
   if (args.icon !== undefined) { sets.push('icon = ?'); vals.push(args.icon); }
   if (args.color !== undefined) { sets.push('color = ?'); vals.push(args.color); }
-  if (!sets.length) return { ok: true, merchant: existing, note: '无字段变更' };
+  if (!sets.length) return { ok: true, merchant: existing, note: i18n.t('无字段变更') };
   vals.push(args.id);
   db.prepare(`UPDATE merchants SET ${sets.join(', ')} WHERE id = ?`).run(...vals);
   return { ok: true, merchant: db.prepare('SELECT * FROM merchants WHERE id = ?').get(args.id) };
 }
 function merchantDelete(args) {
-  if (!args.id) throw new Error('id 必填');
+  if (!args.id) throw err('id 必填');
   const userId = args.userId || 'default';
   const existing = db.prepare('SELECT * FROM merchants WHERE id = ? AND user_id = ?').get(args.id, userId);
-  if (!existing) throw new Error('未找到商家 ' + args.id);
+  if (!existing) throw err('未找到商家 {id}', { id: args.id });
   const used = db.prepare('SELECT COUNT(*) c FROM transactions WHERE merchant_id = ?').get(args.id).c;
-  if (used > 0) throw new Error('该商家下尚有 ' + used + ' 笔交易，无法删除（可先改商家）。');
+  if (used > 0) throw err('该商家下尚有 {n} 笔交易，无法删除（可先改商家）。', { n: used });
   db.prepare('DELETE FROM merchants WHERE id = ?').run(args.id);
   return { ok: true, deleted: args.id };
 }
@@ -515,34 +582,38 @@ function projectList(args) {
 
 // ---------- 分类管理（update/delete）----------
 function categoryUpdate(args) {
-  if (!args.id) throw new Error('id 必填');
+  if (!args.id) throw err('id 必填');
   const userId = args.userId || 'default';
   const existing = db.prepare('SELECT * FROM categories WHERE id = ? AND user_id = ?').get(args.id, userId);
-  if (!existing) throw new Error('未找到分类 ' + args.id);
+  if (!existing) throw err('未找到分类 {id}', { id: args.id });
 
   // 先算「改完之后」的最终状态，再统一校验，避免改名 + 改父级 + 改类型组合时漏判
   const nextType = args.type !== undefined ? String(args.type).toUpperCase() : existing.type;
-  const nextName = args.name !== undefined ? String(args.name).trim() : existing.name;
+  const nextName = args.name !== undefined ? canonicalCategoryName(String(args.name).trim()) : existing.name;
   const nextParent = args.parentId !== undefined ? (args.parentId || null) : (existing.parent_id || null);
 
-  if (!nextName) throw new Error('name 不能只有空白字符');
-  if (nextParent === args.id) throw new Error('分类不能把自己设为父级。');
+  if (!nextName) throw err('name 不能只有空白字符');
+  if (nextParent === args.id) throw err('分类不能把自己设为父级。');
   if (nextParent) {
     const parent = db.prepare('SELECT * FROM categories WHERE id = ? AND user_id = ?').get(nextParent, userId);
-    if (!parent) throw new Error('父级分类不存在：' + nextParent);
-    if (parent.parent_id) throw new Error(`父级分类「${parent.name}」本身是二级分类，分类最多两级，不能再往下挂子级。`);
+    if (!parent) throw err('父级分类不存在：{id}', { id: nextParent });
+    if (parent.parent_id) throw err('父级分类「{name}」本身是二级分类，分类最多两级，不能再往下挂子级。', { name: parent.name });
     if (parent.type !== nextType) {
-      throw new Error(`父级分类「${parent.name}」是${catTypeText(parent.type)}分类，与被移动的分类类型不一致。`);
+      throw err('父级分类「{name}」是{parentType}分类，与被移动的分类类型不一致。', {
+        name: parent.name,
+        parentType: (lang) => catTypeText(parent.type, lang),
+      });
     }
   }
 
   if (nextName !== existing.name || nextType !== existing.type || nextParent !== (existing.parent_id || null)) {
     const conflict = categoryNameConflict(userId, nextType, nextName, args.id);
     if (conflict) {
-      throw new Error(
-        `已存在${catTypeText(nextType)}分类「${conflict.name}」（${catDisplay(conflict)}）。` +
-        `同一个名称只能有一个分类：二级分类名必须全局唯一，不能同时挂在不同一级分类下。`
-      );
+      throw err('已存在{type}分类「{name}」（{display}）。同一个名称只能有一个分类：二级分类名必须全局唯一，不能同时挂在不同一级分类下。', {
+        type: (lang) => catTypeText(nextType, lang),
+        name: conflict.name,
+        display: (lang) => catDisplay(conflict, lang),
+      });
     }
   }
 
@@ -553,25 +624,31 @@ function categoryUpdate(args) {
   if (args.color !== undefined) { sets.push('color = ?'); vals.push(args.color); }
   if (args.parentId !== undefined) { sets.push('parent_id = ?'); vals.push(nextParent); }
   if (args.sortOrder !== undefined) { sets.push('sort_order = ?'); vals.push(args.sortOrder); }
-  if (!sets.length) return { ok: true, category: existing, note: '无字段变更' };
+  // 英文名：显式传 nameEn 优先；只改中文名时按种子映射补一个，避免留着旧英文名对不上
+  if (args.nameEn !== undefined) { sets.push('name_en = ?'); vals.push(args.nameEn || null); }
+  else if (args.name !== undefined) { sets.push('name_en = ?'); vals.push(categoryEnName(nextName)); }
+  if (!sets.length) return { ok: true, category: existing, note: i18n.t('无字段变更') };
   vals.push(args.id);
   try {
     db.prepare(`UPDATE categories SET ${sets.join(', ')} WHERE id = ?`).run(...vals);
   } catch (e) {
     if (/UNIQUE constraint failed/i.test(e.message)) {
-      throw new Error(`已存在同名${catTypeText(nextType)}分类「${nextName}」，同一个名称只能有一个分类（不能同时挂在不同一级分类下）。`);
+      throw err('已存在同名{type}分类「{name}」，同一个名称只能有一个分类（不能同时挂在不同一级分类下）。', {
+        type: (lang) => catTypeText(nextType, lang),
+        name: nextName,
+      });
     }
     throw e;
   }
   return { ok: true, category: db.prepare('SELECT * FROM categories WHERE id = ?').get(args.id) };
 }
 function categoryDelete(args) {
-  if (!args.id) throw new Error('id 必填');
+  if (!args.id) throw err('id 必填');
   const userId = args.userId || 'default';
   const existing = db.prepare('SELECT * FROM categories WHERE id = ? AND user_id = ?').get(args.id, userId);
-  if (!existing) throw new Error('未找到分类 ' + args.id);
+  if (!existing) throw err('未找到分类 {id}', { id: args.id });
   const used = db.prepare('SELECT COUNT(*) c FROM transactions WHERE category_id = ?').get(args.id).c;
-  if (used > 0) throw new Error('该分类下尚有 ' + used + ' 笔交易，无法删除（可先改分类）。');
+  if (used > 0) throw err('该分类下尚有 {n} 笔交易，无法删除（可先改分类）。', { n: used });
   db.prepare('DELETE FROM categories WHERE id = ?').run(args.id);
   return { ok: true, deleted: args.id };
 }
@@ -643,7 +720,7 @@ function categoryDuplicates(args) {
     arr.forEach((r) => used.add(r.id));
     groups.push({
       reason: 'exact',
-      reasonText: '完全重名（同类型同父级）',
+      reasonText: i18n.t('完全重名（同类型同父级）'),
       type: keep.type,
       keepId: keep.id,
       keepName: keep.name,
@@ -670,7 +747,7 @@ function categoryDuplicates(args) {
     used.add(s.id);
     groups.push({
       reason: 'shell',
-      reasonText: '空壳分类（0 交易 0 子级），名称被更大的顶级分类包含',
+      reasonText: i18n.t('空壳分类（0 交易 0 子级），名称被更大的顶级分类包含'),
       type: s.type,
       keepId: keep.id,
       keepName: keep.name,
@@ -695,7 +772,7 @@ function categoryDuplicates(args) {
     arr.forEach((r) => used.add(r.id));
     groups.push({
       reason: 'same-name',
-      reasonText: '同名但父级不同（需人工判断）',
+      reasonText: i18n.t('同名但父级不同（需人工判断）'),
       type: keep.type,
       keepId: keep.id,
       keepName: keep.name,
@@ -722,7 +799,7 @@ function categoryDuplicates(args) {
     },
     groups,
     unused: unusedList,
-    hint: 'exact 可直接合并；shell 是历史空壳（建议与容器合并）；same-name 需人工判断；unused 为孤立顶级分类，可合并到任意分类或直接删除。',
+    hint: i18n.t('exact 可直接合并；shell 是历史空壳（建议与容器合并）；same-name 需人工判断；unused 为孤立顶级分类，可合并到任意分类或直接删除。'),
   };
 }
 
@@ -730,15 +807,15 @@ function categoryDuplicates(args) {
 function catResolveTarget(userId, args) {
   if (args.targetId) {
     const r = db.prepare('SELECT * FROM categories WHERE id = ? AND user_id = ?').get(args.targetId, userId);
-    if (!r) throw new Error('未找到目标分类 ' + args.targetId);
+    if (!r) throw err('未找到目标分类 {id}', { id: args.targetId });
     return r;
   }
-  if (!args.targetName) throw new Error('targetId 或 targetName 必须提供一个');
-  const rows = db.prepare('SELECT * FROM categories WHERE user_id = ? AND name = ?').all(userId, args.targetName);
-  if (!rows.length) throw new Error('未找到目标分类：' + args.targetName);
-  if (rows.length > 1 && !args.type) throw new Error('存在多个同名分类（' + rows.length + ' 个），请改用 targetId 或补充 type：' + args.targetName);
+  if (!args.targetName) throw err('targetId 或 targetName 必须提供一个');
+  const rows = db.prepare('SELECT * FROM categories WHERE user_id = ? AND name = ?').all(userId, canonicalCategoryName(args.targetName));
+  if (!rows.length) throw err('未找到目标分类：{name}', { name: args.targetName });
+  if (rows.length > 1 && !args.type) throw err('存在多个同名分类（{n} 个），请改用 targetId 或补充 type：{name}', { n: rows.length, name: args.targetName });
   const typed = args.type ? rows.filter((r) => r.type === String(args.type).toUpperCase()) : rows;
-  if (!typed.length) throw new Error('目标分类类型不匹配：' + args.targetName);
+  if (!typed.length) throw err('目标分类类型不匹配：{name}', { name: args.targetName });
   return typed[0];
 }
 
@@ -755,32 +832,44 @@ function categoryMerge(args) {
   if (Array.isArray(args.sourceIds) && args.sourceIds.length) {
     for (const id of args.sourceIds) {
       const r = db.prepare('SELECT * FROM categories WHERE id = ? AND user_id = ?').get(id, userId);
-      if (!r) throw new Error('未找到来源分类 ' + id);
+      if (!r) throw err('未找到来源分类 {id}', { id });
       sources.push(r);
     }
   } else if (Array.isArray(args.sourceNames) && args.sourceNames.length) {
     for (const name of args.sourceNames) {
-      const rows = db.prepare('SELECT * FROM categories WHERE user_id = ? AND name = ?').all(userId, name);
-      if (!rows.length) throw new Error('未找到来源分类：' + name);
-      if (rows.length > 1 && !args.type) throw new Error('存在多个同名来源分类，请改用 sourceIds：' + name);
+      const rows = db.prepare('SELECT * FROM categories WHERE user_id = ? AND name = ?').all(userId, canonicalCategoryName(name));
+      if (!rows.length) throw err('未找到来源分类：{name}', { name });
+      if (rows.length > 1 && !args.type) throw err('存在多个同名来源分类，请改用 sourceIds：{name}', { name });
       const typed = args.type ? rows.filter((r) => r.type === String(args.type).toUpperCase()) : rows;
-      if (!typed.length) throw new Error('来源分类类型不匹配：' + name);
+      if (!typed.length) throw err('来源分类类型不匹配：{name}', { name });
       sources.push(typed[0]);
     }
   } else {
-    throw new Error('sourceIds 或 sourceNames 必须提供一个（至少 1 个）');
+    throw err('sourceIds 或 sourceNames 必须提供一个（至少 1 个）');
   }
 
   const srcIds = [...new Set(sources.map((s) => s.id))];
-  if (srcIds.includes(target.id)) throw new Error('目标分类不能同时作为来源：' + target.name);
+  if (srcIds.includes(target.id)) throw err('目标分类不能同时作为来源：{name}', { name: target.name });
   for (const s of sources) {
-    if (s.type !== target.type) throw new Error(`类型不一致，无法合并：${s.name}(${s.type}) → ${target.name}(${target.type})。请先改成同一类型。`);
+    if (s.type !== target.type) {
+      throw err('类型不一致，无法合并：{source}({sourceType}) → {target}({targetType})。请先改成同一类型。', {
+        source: s.name,
+        sourceType: s.type,
+        target: target.name,
+        targetType: target.type,
+      });
+    }
   }
   // 环检测：目标若在某个来源的子树内，合并会形成自环
   const parentStmt = db.prepare('SELECT parent_id FROM categories WHERE id = ?');
   let cursor = target.parent_id;
   while (cursor) {
-    if (srcIds.includes(cursor)) throw new Error(`无法合并：目标分类「${target.name}」位于来源分类「${db.prepare('SELECT name FROM categories WHERE id=?').get(cursor).name}」的子树内，会形成循环父子关系。`);
+    if (srcIds.includes(cursor)) {
+      throw err('无法合并：目标分类「{target}」位于来源分类「{source}」的子树内，会形成循环父子关系。', {
+        target: target.name,
+        source: db.prepare('SELECT name FROM categories WHERE id=?').get(cursor).name,
+      });
+    }
     const row = parentStmt.get(cursor);
     cursor = row ? row.parent_id : null;
   }
@@ -798,7 +887,7 @@ function categoryMerge(args) {
     moved: { transactions: movedTx, childCategories: movedChildren, budgets: movedBudgets },
     deleteSource,
   };
-  if (dryRun) return { ...plan, note: 'dryRun 预览，未写入数据库。' };
+  if (dryRun) return { ...plan, note: i18n.t('dryRun 预览，未写入数据库。') };
 
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -841,58 +930,58 @@ function categoryDedupe(args) {
     movedTransactions: results.reduce((s, r) => s + (r.moved ? r.moved.transactions : 0), 0),
     results,
     skippedSameName: report.stats.sameName,
-    note: dryRun ? 'dryRun 预览，未写入数据库；传 dryRun:false 才会真正合并。' : '已按计划合并。',
+    note: dryRun ? i18n.t('dryRun 预览，未写入数据库；传 dryRun:false 才会真正合并。') : i18n.t('已按计划合并。'),
   };
 }
 
 // ---------- 项目管理（add/update/delete）----------
 function projectAdd(args) {
-  if (!args.name) throw new Error('name 必填');
+  if (!args.name) throw err('name 必填');
   const userId = args.userId || 'default';
   const id = getOrCreate('projects', { name: args.name }, { icon: args.icon || null, color: args.color || null, start_date: args.startDate || null, end_date: args.endDate || null }, userId);
   return { ok: true, project: db.prepare('SELECT * FROM projects WHERE id = ?').get(id) };
 }
 function projectUpdate(args) {
-  if (!args.id) throw new Error('id 必填');
+  if (!args.id) throw err('id 必填');
   const userId = args.userId || 'default';
   const existing = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(args.id, userId);
-  if (!existing) throw new Error('未找到项目 ' + args.id);
+  if (!existing) throw err('未找到项目 {id}', { id: args.id });
   const sets = []; const vals = [];
   if (args.name !== undefined) {
     const dup = db.prepare('SELECT id FROM projects WHERE user_id = ? AND name = ? AND id <> ?').get(userId, args.name, args.id);
-    if (dup) throw new Error('该用户下已存在同名项目：' + args.name);
+    if (dup) throw err('该用户下已存在同名项目：{name}', { name: args.name });
     sets.push('name = ?'); vals.push(args.name);
   }
   if (args.icon !== undefined) { sets.push('icon = ?'); vals.push(args.icon); }
   if (args.color !== undefined) { sets.push('color = ?'); vals.push(args.color); }
   if (args.startDate !== undefined) { sets.push('start_date = ?'); vals.push(args.startDate || null); }
   if (args.endDate !== undefined) { sets.push('end_date = ?'); vals.push(args.endDate || null); }
-  if (!sets.length) return { ok: true, project: existing, note: '无字段变更' };
+  if (!sets.length) return { ok: true, project: existing, note: i18n.t('无字段变更') };
   vals.push(args.id);
   db.prepare(`UPDATE projects SET ${sets.join(', ')} WHERE id = ?`).run(...vals);
   return { ok: true, project: db.prepare('SELECT * FROM projects WHERE id = ?').get(args.id) };
 }
 function projectDelete(args) {
-  if (!args.id) throw new Error('id 必填');
+  if (!args.id) throw err('id 必填');
   const userId = args.userId || 'default';
   const existing = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(args.id, userId);
-  if (!existing) throw new Error('未找到项目 ' + args.id);
+  if (!existing) throw err('未找到项目 {id}', { id: args.id });
   const used = db.prepare('SELECT COUNT(*) c FROM transactions WHERE project_id = ?').get(args.id).c;
-  if (used > 0) throw new Error('该项目下尚有 ' + used + ' 笔交易，无法删除（可先改项目）。');
+  if (used > 0) throw err('该项目下尚有 {n} 笔交易，无法删除（可先改项目）。', { n: used });
   db.prepare('DELETE FROM projects WHERE id = ?').run(args.id);
   return { ok: true, deleted: args.id };
 }
 
 // ---------- 成员管理（update/delete）----------
 function memberUpdate(args) {
-  if (!args.id) throw new Error('id 必填');
+  if (!args.id) throw err('id 必填');
   const userId = args.userId || 'default';
   const existing = db.prepare('SELECT * FROM members WHERE id = ? AND user_id = ?').get(args.id, userId);
-  if (!existing) throw new Error('未找到成员 ' + args.id);
+  if (!existing) throw err('未找到成员 {id}', { id: args.id });
   const sets = []; const vals = [];
   if (args.name !== undefined) {
     const dup = db.prepare('SELECT id FROM members WHERE user_id = ? AND name = ? AND id <> ?').get(userId, args.name, args.id);
-    if (dup) throw new Error('该用户下已存在同名成员：' + args.name);
+    if (dup) throw err('该用户下已存在同名成员：{name}', { name: args.name });
     sets.push('name = ?'); vals.push(args.name);
   }
   if (args.phone !== undefined) { sets.push('phone = ?'); vals.push(args.phone); }
@@ -900,26 +989,26 @@ function memberUpdate(args) {
   if (args.icon !== undefined) { sets.push('icon = ?'); vals.push(args.icon); }
   if (args.color !== undefined) { sets.push('color = ?'); vals.push(args.color); }
   if (args.isDefault !== undefined) { sets.push('is_default = ?'); vals.push(args.isDefault ? 1 : 0); }
-  if (!sets.length) return { ok: true, member: existing, note: '无字段变更' };
+  if (!sets.length) return { ok: true, member: existing, note: i18n.t('无字段变更') };
   vals.push(args.id);
   db.prepare(`UPDATE members SET ${sets.join(', ')} WHERE id = ?`).run(...vals);
   return { ok: true, member: db.prepare('SELECT * FROM members WHERE id = ?').get(args.id) };
 }
 function memberDelete(args) {
-  if (!args.id) throw new Error('id 必填');
+  if (!args.id) throw err('id 必填');
   const userId = args.userId || 'default';
   const existing = db.prepare('SELECT * FROM members WHERE id = ? AND user_id = ?').get(args.id, userId);
-  if (!existing) throw new Error('未找到成员 ' + args.id);
+  if (!existing) throw err('未找到成员 {id}', { id: args.id });
   const used = db.prepare('SELECT COUNT(*) c FROM transactions WHERE member_id = ?').get(args.id).c;
-  if (used > 0) throw new Error('该成员下尚有 ' + used + ' 笔交易，无法删除（可先改成员）。');
+  if (used > 0) throw err('该成员下尚有 {n} 笔交易，无法删除（可先改成员）。', { n: used });
   db.prepare('DELETE FROM members WHERE id = ?').run(args.id);
   return { ok: true, deleted: args.id };
 }
 
 // ---------- 应收应付（add/update/delete/list）----------
 function receivableAdd(args) {
-  if (!args.counterparty) throw new Error('counterparty（对方）必填');
-  if (args.amount === undefined || args.amount === null || isNaN(Number(args.amount))) throw new Error('amount 必填数字');
+  if (!args.counterparty) throw err('counterparty（对方）必填');
+  if (args.amount === undefined || args.amount === null || isNaN(Number(args.amount))) throw err('amount 必填数字');
   const userId = args.userId || 'default';
   const id = uid();
   db.prepare('INSERT INTO receivables (id,user_id,counterparty,amount,received_amount,description,due_date,status,contact_name) VALUES (?,?,?,?,?,?,?,?,?)')
@@ -927,10 +1016,10 @@ function receivableAdd(args) {
   return { ok: true, receivable: db.prepare('SELECT * FROM receivables WHERE id = ?').get(id) };
 }
 function receivableUpdate(args) {
-  if (!args.id) throw new Error('id 必填');
+  if (!args.id) throw err('id 必填');
   const userId = args.userId || 'default';
   const existing = db.prepare('SELECT * FROM receivables WHERE id = ? AND user_id = ?').get(args.id, userId);
-  if (!existing) throw new Error('未找到应收应付 ' + args.id);
+  if (!existing) throw err('未找到应收应付 {id}', { id: args.id });
   const sets = []; const vals = [];
   if (args.counterparty !== undefined) { sets.push('counterparty = ?'); vals.push(args.counterparty); }
   if (args.amount !== undefined) { sets.push('amount = ?'); vals.push(Number(args.amount)); }
@@ -939,16 +1028,16 @@ function receivableUpdate(args) {
   if (args.dueDate !== undefined) { sets.push('due_date = ?'); vals.push(args.dueDate || null); }
   if (args.status !== undefined) { sets.push('status = ?'); vals.push(args.status); }
   if (args.contactName !== undefined) { sets.push('contact_name = ?'); vals.push(args.contactName || null); }
-  if (!sets.length) return { ok: true, receivable: existing, note: '无字段变更' };
+  if (!sets.length) return { ok: true, receivable: existing, note: i18n.t('无字段变更') };
   vals.push(args.id);
   db.prepare(`UPDATE receivables SET ${sets.join(', ')} WHERE id = ?`).run(...vals);
   return { ok: true, receivable: db.prepare('SELECT * FROM receivables WHERE id = ?').get(args.id) };
 }
 function receivableDelete(args) {
-  if (!args.id) throw new Error('id 必填');
+  if (!args.id) throw err('id 必填');
   const userId = args.userId || 'default';
   const existing = db.prepare('SELECT * FROM receivables WHERE id = ? AND user_id = ?').get(args.id, userId);
-  if (!existing) throw new Error('未找到应收应付 ' + args.id);
+  if (!existing) throw err('未找到应收应付 {id}', { id: args.id });
   db.prepare('DELETE FROM receivables WHERE id = ?').run(args.id);
   return { ok: true, deleted: args.id };
 }
@@ -963,8 +1052,9 @@ function receivableList(args) {
 // 预算只挂一级分类：若传入的是二级分类，自动上卷到根分类
 function normalizeBudgetCategory(userId, name) {
   if (!name) return null;
-  const rows = db.prepare("SELECT * FROM categories WHERE user_id = ? AND name = ? AND type = 'EXPENSE'").all(userId, name);
-  if (!rows.length) return getOrCreate('categories', { name, type: 'EXPENSE' }, {}, userId);
+  const zh = canonicalCategoryName(name);
+  const rows = db.prepare("SELECT * FROM categories WHERE user_id = ? AND name = ? AND type = 'EXPENSE'").all(userId, zh);
+  if (!rows.length) return resolveCategoryId(userId, zh, 'EXPENSE');
   let cur = rows[0];
   let guard = 0;
   while (cur.parent_id && guard++ < 10) {
@@ -992,14 +1082,14 @@ function normalizeBudgetPeriod(args, existing) {
   if (period === 'YEARLY') {
     return { period, year, month: null, startDate: `${year}-01-01`, endDate: `${year}-12-31` };
   }
-  if (!mm || mm < 1 || mm > 12) throw new Error('月预算必须指定月份（1–12）');
+  if (!mm || mm < 1 || mm > 12) throw err('月预算必须指定月份（1–12）');
   const lastDay = new Date(year, mm, 0).getDate();
   const yyyymm = `${year}-${String(mm).padStart(2, '0')}`;
   return { period, year, month: yyyymm, startDate: `${yyyymm}-01`, endDate: `${yyyymm}-${String(lastDay).padStart(2, '0')}` };
 }
 
 function budgetAdd(args) {
-  if (args.amount === undefined || args.amount === null || isNaN(Number(args.amount))) throw new Error('amount 必填数字');
+  if (args.amount === undefined || args.amount === null || isNaN(Number(args.amount))) throw err('amount 必填数字');
   const userId = args.userId || 'default';
   const categoryId = normalizeBudgetCategory(userId, args.category);
   const p = normalizeBudgetPeriod(args, null);
@@ -1008,7 +1098,7 @@ function budgetAdd(args) {
     .get(userId, categoryId, p.period, p.year, p.month);
   if (dup) {
     db.prepare('UPDATE budgets SET amount=?, start_date=?, end_date=? WHERE id=?').run(Number(args.amount), p.startDate, p.endDate, dup.id);
-    return { ok: true, budget: db.prepare('SELECT * FROM budgets WHERE id = ?').get(dup.id), note: '该期间已有同类预算，已更新金额' };
+    return { ok: true, budget: db.prepare('SELECT * FROM budgets WHERE id = ?').get(dup.id), note: i18n.t('该期间已有同类预算，已更新金额') };
   }
   const id = uid();
   db.prepare('INSERT INTO budgets (id,user_id,category_id,amount,period,start_date,end_date,month,year) VALUES (?,?,?,?,?,?,?,?,?)')
@@ -1016,10 +1106,10 @@ function budgetAdd(args) {
   return { ok: true, budget: db.prepare('SELECT * FROM budgets WHERE id = ?').get(id) };
 }
 function budgetUpdate(args) {
-  if (!args.id) throw new Error('id 必填');
+  if (!args.id) throw err('id 必填');
   const userId = args.userId || 'default';
   const existing = db.prepare('SELECT * FROM budgets WHERE id = ? AND user_id = ?').get(args.id, userId);
-  if (!existing) throw new Error('未找到预算 ' + args.id);
+  if (!existing) throw err('未找到预算 {id}', { id: args.id });
   const sets = []; const vals = [];
   if (args.category !== undefined) { const cid = args.category ? normalizeBudgetCategory(userId, args.category) : null; sets.push('category_id = ?'); vals.push(cid); }
   if (args.amount !== undefined) { sets.push('amount = ?'); vals.push(Number(args.amount)); }
@@ -1032,16 +1122,16 @@ function budgetUpdate(args) {
     sets.push('start_date = ?'); vals.push(p.startDate);
     sets.push('end_date = ?'); vals.push(p.endDate);
   }
-  if (!sets.length) return { ok: true, budget: existing, note: '无字段变更' };
+  if (!sets.length) return { ok: true, budget: existing, note: i18n.t('无字段变更') };
   vals.push(args.id);
   db.prepare(`UPDATE budgets SET ${sets.join(', ')} WHERE id = ?`).run(...vals);
   return { ok: true, budget: db.prepare('SELECT * FROM budgets WHERE id = ?').get(args.id) };
 }
 function budgetDelete(args) {
-  if (!args.id) throw new Error('id 必填');
+  if (!args.id) throw err('id 必填');
   const userId = args.userId || 'default';
   const existing = db.prepare('SELECT * FROM budgets WHERE id = ? AND user_id = ?').get(args.id, userId);
-  if (!existing) throw new Error('未找到预算 ' + args.id);
+  if (!existing) throw err('未找到预算 {id}', { id: args.id });
   db.prepare('DELETE FROM budgets WHERE id = ?').run(args.id);
   return { ok: true, deleted: args.id };
 }
@@ -1058,9 +1148,9 @@ function userList() {
   return { count: rows.length, users: rows };
 }
 function userCreate(args) {
-  if (!args.name) throw new Error('name 必填');
+  if (!args.name) throw err('name 必填');
   const row = db.prepare('SELECT id FROM users WHERE name = ?').get(args.name);
-  if (row) return { ok: true, user: db.prepare('SELECT * FROM users WHERE id = ?').get(row.id), note: '已存在' };
+  if (row) return { ok: true, user: db.prepare('SELECT * FROM users WHERE id = ?').get(row.id), note: i18n.t('已存在') };
   const id = uid();
   db.prepare('INSERT INTO users (id, name) VALUES (?, ?)').run(id, args.name);
   seedCategoriesIfEmpty(args.name);
@@ -1150,7 +1240,7 @@ function reportBudget(args) {
     const [from, to] = budgetPeriodRange(Number(b.year) || year, isMonthly ? bMonth : null);
     const actual = budgetActual(userId, b.category_id, from, to);
     return {
-      id: b.id, categoryId: b.category_id, category: b.category || '未分类',
+      id: b.id, categoryId: b.category_id, category: b.category || i18n.t('未分类'),
       period: isMonthly ? 'MONTHLY' : 'YEARLY', year: Number(b.year) || year,
       month: isMonthly ? b.month : null, monthNum: bMonth,
       amount: Number(b.amount) || 0, actual,
@@ -1174,7 +1264,7 @@ function reportBudget(args) {
   for (const y of tree) byCat.delete(y.categoryId || '');
   // 只存在月预算、没有年预算的分类 → 平铺展示
   for (const rest of byCat.values()) for (const m of rest) tree.push({ ...m, children: [] });
-  tree.sort((a, b) => (b.amount - a.amount) || String(a.category).localeCompare(String(b.category), 'zh'));
+  tree.sort((a, b) => (b.amount - a.amount) || String(a.category).localeCompare(String(b.category), collate()));
 
   const totalBudget = tree.reduce((s, r) => s + r.amount, 0);
   const totalActual = tree.reduce((s, r) => s + r.actual, 0);
@@ -1212,7 +1302,7 @@ function importFromMylife(args) {
   candidates.push(path.join(os.homedir(), 'AppData', 'Roaming', 'MyLifeOS', 'data', 'mylife-os.db'));
   candidates.push('C:\\ProgramData\\MyLifeOS\\mylife-os.db');
   const found = candidates.filter((c) => c && fs.existsSync(c));
-  if (!found.length) throw new Error('未找到 MyLifeOS 数据库，请用 dbPath 指定，例如 import_from_mylife({dbPath:"C:/ProgramData/MyLifeOS/mylife-os.db"})');
+  if (!found.length) throw err('未找到 MyLifeOS 数据库，请用 dbPath 指定，例如 import_from_mylife({dbPath:"C:/ProgramData/MyLifeOS/mylife-os.db"})');
   const agg = { accounts: 0, categories: 0, transactions: 0, members: 0, merchants: 0, projects: 0, receivables: 0, budgets: 0, sources: [], userId, scope };
   for (const srcPath of found) {
     let src;
@@ -1310,7 +1400,7 @@ function importFromDb(src, userId, scope) {
 function selectorLists(args) {
   args = args || {};
   const userId = args.userId || 'default';
-  const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'zh');
+  const byName = (a, b) => String(a.name).localeCompare(String(b.name), collate());
 
   const accounts = db.prepare(`
     SELECT a.id, a.name, a.type, a.currency, a.archived,
@@ -1342,7 +1432,7 @@ function selectorLists(args) {
 
   // 一级分类的 used 要把子分类的引用一起算上，否则「食品酒水」永远是 0
   const cats = db.prepare(`
-    SELECT c.id, c.name, c.type, c.parent_id, p.name parent_name, c.sort_order,
+    SELECT c.id, c.name, c.name_en, c.type, c.parent_id, p.name parent_name, p.name_en parent_name_en, c.sort_order,
       (SELECT COUNT(*) FROM transactions t WHERE t.category_id = c.id) used
     FROM categories c LEFT JOIN categories p ON c.parent_id = p.id
     WHERE c.user_id = ?`).all(userId);
@@ -1353,10 +1443,10 @@ function selectorLists(args) {
   }
   const categories = cats
     .map((c) => ({
-      id: c.id, name: c.name, type: c.type, parentId: c.parent_id || null,
-      parentName: c.parent_name || null, used: roll.get(c.id) || 0,
+      id: c.id, name: c.name, nameEn: c.name_en || null, type: c.type, parentId: c.parent_id || null,
+      parentName: c.parent_name || null, parentNameEn: c.parent_name_en || null, used: roll.get(c.id) || 0,
     }))
-    .sort((a, b) => b.used - a.used || String(a.name).localeCompare(String(b.name), 'zh'));
+    .sort((a, b) => b.used - a.used || String(a.name).localeCompare(String(b.name), collate()));
 
   return { ok: true, userId, accounts, members, merchants, projects, categories };
 }
@@ -1415,7 +1505,7 @@ function reportOverview(args) {
         COALESCE(SUM(CASE WHEN t.type='EXPENSE' THEN t.amount ELSE 0 END),0) expense,
         COUNT(*) cnt
       ${base} WHERE ${wsql} GROUP BY 1`).all(...vals)
-    .map((r) => ({ name: r.name || '未指定', income: round2(r.income), expense: round2(r.expense), amount: round2(r.income + r.expense), cnt: r.cnt }))
+    .map((r) => ({ name: r.name || i18n.t('未指定'), income: round2(r.income), expense: round2(r.expense), amount: round2(r.income + r.expense), cnt: r.cnt }))
     .sort((a, b) => b.amount - a.amount);
 
   // 分类按一级归并：交易挂二级时上卷到根
@@ -1425,7 +1515,7 @@ function reportOverview(args) {
     let cur = catById.get(id);
     let guard = 0;
     while (cur && cur.parent_id && guard++ < 10) cur = catById.get(cur.parent_id);
-    return cur ? cur.name : '未分类';
+    return cur ? cur.name : i18n.t('未分类');
   };
   const catRows = db.prepare(`
       SELECT t.category_id cid, t.type ty,
@@ -1433,7 +1523,7 @@ function reportOverview(args) {
       ${base} WHERE ${wsql} GROUP BY t.category_id, t.type`).all(...vals);
   const catAgg = new Map();
   for (const r of catRows) {
-    const key = r.cid ? rootName(r.cid) : '未分类';
+    const key = r.cid ? rootName(r.cid) : i18n.t('未分类');
     const cur = catAgg.get(key) || { name: key, income: 0, expense: 0, cnt: 0 };
     if (r.ty === 'INCOME') cur.income += Number(r.amount || 0);
     else cur.expense += Number(r.amount || 0);
@@ -1455,10 +1545,10 @@ function reportOverview(args) {
     totals: { income, expense, net: round2(income - expense), count: totals.cnt },
     incomeByCategory: catList.filter((c) => c.income > 0).sort((a, b) => b.income - a.income),
     expenseByCategory: catList.filter((c) => c.expense > 0).sort((a, b) => b.expense - a.expense),
-    byAccount: groupsFor("COALESCE(a.name,'未指定')"),
-    byMember: groupsFor("COALESCE(m.name,'未指定')"),
-    byMerchant: groupsFor("COALESCE(me.name,'未指定')"),
-    byProject: groupsFor("COALESCE(p.name,'未指定')"),
+    byAccount: groupsFor("COALESCE(a.name, '')"),
+    byMember: groupsFor("COALESCE(m.name, '')"),
+    byMerchant: groupsFor("COALESCE(me.name, '')"),
+    byProject: groupsFor("COALESCE(p.name, '')"),
   };
 }
 
@@ -1472,7 +1562,7 @@ const list = [
       accountType: { type: 'string', description: '账户类型 DEBIT_CARD/CREDIT_CARD/INVESTMENT/CASH/E_WALLET/OTHER' },
       type: { type: 'string', description: 'INCOME / EXPENSE / TRANSFER，默认 EXPENSE' },
       amount: { type: 'number', description: '金额（正数）' },
-      category: { type: 'string', description: '分类名，如 "餐饮"' },
+      category: { type: 'string', description: '分类名，如 "餐饮" 或 "Dining Out"；也支持「一级/二级」路径，如 "Food & Drink/Dining Out"' },
       description: { type: 'string' },
       date: { type: 'string', description: '日期 YYYY-MM-DD，也可传 2026-11-16T14:32:05 带时分秒；默认当前时间' },
       time: { type: 'string', description: '时分秒 HH:MM:SS，配合 date 使用' },
@@ -1536,8 +1626,8 @@ const list = [
     handler: accountDelete,
   },
   {
-    name: 'category_add', description: '新增分类（INCOME/EXPENSE）。userId 可选。',
-    inputSchema: { type: 'object', properties: { userId: { type: 'string' }, name: { type: 'string' }, type: { type: 'string' }, icon: { type: 'string' }, color: { type: 'string' }, parentId: { type: 'string' } }, required: ['name', 'type'] },
+    name: 'category_add', description: '新增分类（INCOME/EXPENSE）。name 可传中文名或英文名（传英文名会落到同一套内置分类上，不会新建重复分类）；nameEn 可选，用于英文界面显示。userId 可选。',
+    inputSchema: { type: 'object', properties: { userId: { type: 'string' }, name: { type: 'string', description: '分类名：中文或英文均可' }, nameEn: { type: 'string', description: '英文显示名，可选；内置分类会自动带出' }, type: { type: 'string' }, icon: { type: 'string' }, color: { type: 'string' }, parentId: { type: 'string' } }, required: ['name', 'type'] },
     handler: categoryAdd,
   },
   {
@@ -1630,8 +1720,8 @@ const list = [
     handler: importFromMylife,
   },
   {
-    name: 'category_update', description: '修改分类（名称/类型/图标/颜色/父级）。同用户下 名称+类型 不可重复。userId 可选。',
-    inputSchema: { type: 'object', properties: { id: { type: 'string' }, userId: { type: 'string' }, name: { type: 'string' }, type: { type: 'string' }, icon: { type: 'string' }, color: { type: 'string' }, parentId: { type: 'string' }, sortOrder: { type: 'number' } }, required: ['id'] },
+    name: 'category_update', description: '修改分类（名称/英文名/类型/图标/颜色/父级）。name 可传中文名或英文名；nameEn 传空字符串可清空英文名。同用户下 名称+类型 不可重复。userId 可选。',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' }, userId: { type: 'string' }, name: { type: 'string' }, nameEn: { type: 'string', description: '英文显示名；传空字符串清空' }, type: { type: 'string' }, icon: { type: 'string' }, color: { type: 'string' }, parentId: { type: 'string' }, sortOrder: { type: 'number' } }, required: ['id'] },
     handler: categoryUpdate,
   },
   {
@@ -1734,8 +1824,41 @@ const list = [
 const map = {};
 for (const t of list) map[t.name] = t;
 
+/**
+ * 按语言产出工具清单（给 MCP 的 tools/list 用）。
+ *
+ * 只翻 `description` 与每个属性的 `description`（这两处是模型选工具、填参数时读的文案），
+ * `name` / `type` / `enum` / `required` 一律不动 —— 结构必须跨语言完全一致，
+ * 否则模型在中文环境学会的调用方式到英文环境就失效了。
+ *
+ * 中文（源语言）直接返回原数组：零拷贝、零风险，历史测试一个字都不用改。
+ */
+const toolCache = new Map();
+function listFor(lang) {
+  const l = i18n.htmlLang(lang);
+  if (l === i18n.FALLBACK) return list;
+  if (toolCache.has(l)) return toolCache.get(l);
+
+  const out = list.map((tool) => {
+    const schema = tool.inputSchema || {};
+    const props = schema.properties || {};
+    const nextProps = {};
+    for (const key of Object.keys(props)) {
+      const p = props[key];
+      nextProps[key] =
+        p && typeof p.description === 'string' ? Object.assign({}, p, { description: i18n.t(p.description, null, l) }) : p;
+    }
+    return Object.assign({}, tool, {
+      description: typeof tool.description === 'string' ? i18n.t(tool.description, null, l) : tool.description,
+      inputSchema: Object.assign({}, schema, { properties: nextProps }),
+    });
+  });
+  toolCache.set(l, out);
+  return out;
+}
+
 module.exports = {
-  list, map,
+  list, map, listFor,
   txAdd, txList, txUpdate, txDelete,
   accountAdd, accountList, accountUpdate, accountDelete,
   categoryAdd, categoryList, categoryUpdate, categoryDelete,

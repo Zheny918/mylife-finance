@@ -19,6 +19,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DATA_DIR } = require('./db');
+const i18n = require('./i18n');
+const { err } = i18n;
 
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const SECRET_FILE = path.join(DATA_DIR, 'session.key');
@@ -141,13 +143,13 @@ function getUser(userId) {
 
 function assertUserId(userId) {
   if (typeof userId !== 'string' || !USER_ID_RE.test(userId)) {
-    throw new Error('用户名不合法（仅允许字母数字 . _ - 与中文，1-64 位）');
+    throw err('用户名不合法（仅允许字母数字 . _ - 与中文，1-64 位）');
   }
 }
 
 function assertPassword(pw) {
   if (typeof pw !== 'string' || pw.length < MIN_PASSWORD) {
-    throw new Error(`密码至少 ${MIN_PASSWORD} 位`);
+    throw err('密码至少 {n} 位', { n: MIN_PASSWORD });
   }
 }
 
@@ -165,15 +167,15 @@ function createUser(opts) {
   assertPassword(o.password);
 
   const d = load();
-  if (d.users[userId]) throw new Error(`用户已存在：${userId}`);
+  if (d.users[userId]) throw err('用户已存在：{id}', { id: userId });
 
   // ★ 已删除的用户名：其账本数据仍在库里，直接重建 = 新人接管旧账。
   const grave = d.retired[userId];
   if (grave && !o.reclaim) {
-    throw new Error(
-      `用户名「${userId}」曾被删除（${String(grave.at || '').slice(0, 10)}），其账本数据仍保留在库中。` +
-        '为避免新人看到旧账，默认不允许复用。若确属同一人，请勾选「接管旧账」；否则换一个用户名。'
-    );
+    throw err('用户名「{id}」曾被删除（{date}），其账本数据仍保留在库中。为避免新人看到旧账，默认不允许复用。若确属同一人，请勾选「接管旧账」；否则换一个用户名。', {
+      id: userId,
+      date: String(grave.at || '').slice(0, 10),
+    });
   }
 
   const token = randomToken();
@@ -199,7 +201,7 @@ function setPassword(userId, password, opts) {
   assertPassword(password);
   const d = load();
   const u = d.users[userId];
-  if (!u) throw new Error(`用户不存在：${userId}`);
+  if (!u) throw err('用户不存在：{id}', { id: userId });
   u.passwordHash = hashPassword(password);
   u.mustChange = !!o.mustChange;
   u.updatedAt = nowIso();
@@ -212,10 +214,10 @@ function setPassword(userId, password, opts) {
 function setRole(userId, role) {
   const d = load();
   const u = d.users[userId];
-  if (!u) throw new Error(`用户不存在：${userId}`);
+  if (!u) throw err('用户不存在：{id}', { id: userId });
   const next = role === 'admin' ? 'admin' : 'member';
   if (u.role === 'admin' && next !== 'admin' && countAdmins(d) <= 1) {
-    throw new Error('这是最后一个管理员，不能降级');
+    throw err('这是最后一个管理员，不能降级');
   }
   u.role = next;
   u.updatedAt = nowIso();
@@ -226,9 +228,9 @@ function setRole(userId, role) {
 function setDisabled(userId, disabled) {
   const d = load();
   const u = d.users[userId];
-  if (!u) throw new Error(`用户不存在：${userId}`);
+  if (!u) throw err('用户不存在：{id}', { id: userId });
   if (disabled && u.role === 'admin' && countAdmins(d) <= 1) {
-    throw new Error('这是最后一个管理员，不能停用');
+    throw err('这是最后一个管理员，不能停用');
   }
   u.disabled = !!disabled;
   u.updatedAt = nowIso();
@@ -259,9 +261,9 @@ function deleteUser(userId, opts) {
   const o = opts || {};
   const d = load();
   const u = d.users[userId];
-  if (!u) throw new Error(`用户不存在：${userId}`);
+  if (!u) throw err('用户不存在：{id}', { id: userId });
   if (u.role === 'admin' && countAdmins(d) <= 1) {
-    throw new Error('这是最后一个管理员，不能删除');
+    throw err('这是最后一个管理员，不能删除');
   }
   delete d.users[userId];
   if (o.forget) {
@@ -277,7 +279,7 @@ function deleteUser(userId, opts) {
 function bumpSessions(userId) {
   const d = load();
   const u = d.users[userId];
-  if (!u) throw new Error(`用户不存在：${userId}`);
+  if (!u) throw err('用户不存在：{id}', { id: userId });
   u.pwVersion = (u.pwVersion || 0) + 1;
   u.updatedAt = nowIso();
   save(d);
@@ -301,7 +303,7 @@ function isRetired(userId) {
 function rotateToken(userId) {
   const d = load();
   const u = d.users[userId];
-  if (!u) throw new Error(`用户不存在：${userId}`);
+  if (!u) throw err('用户不存在：{id}', { id: userId });
   const token = randomToken();
   u.tokenHash = sha256(token);
   u.updatedAt = nowIso();
@@ -371,7 +373,7 @@ function sign(payload) {
 
 function issueSession(userOrId) {
   const userId = typeof userOrId === 'string' ? userOrId : userOrId && userOrId.userId;
-  if (!userId) throw new Error('issueSession 需要 userId');
+  if (!userId) throw err('issueSession 需要 userId');
   // pwVersion 只在库内：改密后旧会话立即失效（对外不下发该字段）
   const rec = getUserRecord(userId);
   const v = rec ? Number(rec.pwVersion || 0) : 0;

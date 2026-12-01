@@ -17,6 +17,7 @@
  */
 
 const zlib = require('node:zlib');
+const i18n = require('./i18n');
 
 // ---------------------------------------------------------------- ZIP 读取
 
@@ -36,11 +37,11 @@ function readZipDirectory(buf) {
   for (let i = buf.length - 22; i >= minStart; i--) {
     if (buf.readUInt32LE(i) === SIG_EOCD) { eocd = i; break; }
   }
-  if (eocd < 0) throw new Error('不是有效的 xlsx 文件（未找到 ZIP 结尾记录）');
+  if (eocd < 0) throw i18n.err('不是有效的 xlsx 文件（未找到 ZIP 结尾记录）');
 
   const count = buf.readUInt16LE(eocd + 10);
   const cdOffset = buf.readUInt32LE(eocd + 16);
-  if (cdOffset === 0xffffffff) throw new Error('暂不支持 ZIP64 格式的 xlsx，请用 Excel 另存为 .xlsx 后重试');
+  if (cdOffset === 0xffffffff) throw i18n.err('暂不支持 ZIP64 格式的 xlsx，请用 Excel 另存为 .xlsx 后重试');
 
   const entries = new Map();
   let p = cdOffset;
@@ -72,9 +73,9 @@ function readZipEntry(buf, entries, name) {
   if (e.method === 0) return data;
   if (e.method === 8) {
     try { return zlib.inflateRawSync(data); }
-    catch (err) { throw new Error('xlsx 内部数据解压失败：' + err.message); }
+    catch (e) { throw i18n.err('xlsx 内部数据解压失败：{msg}', { msg: e.message }); }
   }
-  throw new Error('不支持的 ZIP 压缩方式（method=' + e.method + '）');
+  throw i18n.err('不支持的 ZIP 压缩方式（method={method}）', { method: e.method });
 }
 
 // ---------------------------------------------------------------- XML 解析
@@ -310,10 +311,10 @@ function readXlsx(buf) {
     readZipEntry(buf, entries, 'xl/workbook.xml'),
     readZipEntry(buf, entries, 'xl/_rels/workbook.xml.rels'),
   );
-  if (!sheetPath) throw new Error('xlsx 里找不到工作表');
+  if (!sheetPath) throw i18n.err('xlsx 里找不到工作表');
 
   const sheetBuf = readZipEntry(buf, entries, sheetPath);
-  if (!sheetBuf) throw new Error('工作表内容读取失败：' + sheetPath);
+  if (!sheetBuf) throw i18n.err('工作表内容读取失败：{path}', { path: sheetPath });
 
   const shared = buildSharedStrings(readZipEntry(buf, entries, 'xl/sharedStrings.xml'));
   const styleFlags = buildStyleFlags(readZipEntry(buf, entries, 'xl/styles.xml'));
@@ -425,7 +426,7 @@ function parseCsv(text) {
  * 通过文件头魔数判断，不依赖扩展名（用户改过扩展名也能读）。
  */
 function readTable(buffer) {
-  if (!buffer || !buffer.length) throw new Error('文件内容为空');
+  if (!buffer || !buffer.length) throw i18n.err('文件内容为空');
   const head = buffer.subarray(0, 4);
   const isZip = head[0] === 0x50 && head[1] === 0x4b;
 
@@ -436,12 +437,12 @@ function readTable(buffer) {
 
   // Excel 97-2003 的 OLE 复合文档头 D0 CF 11 E0
   if (head[0] === 0xd0 && head[1] === 0xcf && head[2] === 0x11 && head[3] === 0xe0) {
-    throw new Error('不支持旧版 .xls，请在 Excel 里另存为 .xlsx 后再上传');
+    throw i18n.err('不支持旧版 .xls，请在 Excel 里另存为 .xlsx 后再上传');
   }
 
   const text = buffer.toString('utf8');
   if (text.indexOf('\u0000') >= 0) {
-    throw new Error('无法识别的文件格式，请上传 .xlsx 或 .csv');
+    throw i18n.err('无法识别的文件格式，请上传 .xlsx 或 .csv');
   }
   return parseCsv(text);
 }

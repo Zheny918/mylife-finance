@@ -51,6 +51,13 @@ description: 个人财务记账与报表。当用户要记账、报一笔收支�
 - 不确定有哪些分类，先 `category_list` 看一眼
 - 记账填了不存在的分类名会**新建**分类，所以不确定时先查再填
 - 撞名会被拒（`category_add` / `category_update` 都拦），报错里会说清撞到了哪个、挂在谁下面
+- **英文名也能记**（1.3.0 起）：`Dining Out` 自动认成「外出美食」，两级写 `Food & Drink/Dining Out` 或 `Food & Drink > Dining Out`；英文名同类型下同样唯一
+
+## 中英双语（1.3.0 起）
+
+- 界面 / 工具描述 / 错误消息 / 看板随请求语言切换：URL 加 `?lang=en`，或请求头 `Accept-Language: en`，或服务端设 `MYLF_LANG=en`
+- **工具名、参数名、枚举值两种语言下完全一致**（`INCOME` / `EXPENSE` / `TRANSFER`…），只有描述文案变
+- 分类以中文名为身份，英文只是别名；`category_add` 可带 `nameEn`，`category_list` 返回 `nameEn`
 
 ## 预算
 

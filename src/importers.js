@@ -13,6 +13,7 @@
  */
 
 const { db, uid, ensure, normalizeDate } = require('./db');
+const i18n = require('./i18n');
 
 const pad2 = (x) => String(x).padStart(2, '0');
 
@@ -300,8 +301,9 @@ function importTransactions(rows, opts) {
   const requiredFields = ['date', 'amount', 'expense', 'income'];
   const head = findHeaderRow(rows, Object.keys(ALIASES));
   if (head.index < 0 || head.score < 2) {
-    throw new Error('没认出表头。第一行应包含「日期」「金额」这类列名，实际读到的前几行是：'
-      + JSON.stringify(rows.slice(0, 3)));
+    throw i18n.err('没认出表头。第一行应包含「日期」「金额」这类列名，实际读到的前几行是：{rows}', {
+      rows: JSON.stringify(rows.slice(0, 3)),
+    });
   }
   const map = buildColumnMap(rows[head.index], Object.keys(ALIASES));
   const stats = newStats('transactions', map, rows[head.index]);
@@ -313,11 +315,13 @@ function importTransactions(rows, opts) {
     const missing = [];
     if (!hasDate) missing.push('日期');
     if (!hasSingleAmount && !hasSplit) missing.push('金额（或「支出」「收入」两列）');
-    throw new Error('缺少必需列：' + missing.join('、')
-      + '。实际表头：' + JSON.stringify(rows[head.index].map((x) => String(x === null ? '' : x))));
+    throw i18n.err('缺少必需列：{missing}。实际表头：{header}', {
+      missing: missing.map((x) => i18n.t(x, null, opts && opts.lang)).join(opts && opts.lang === 'en' ? ', ' : '、'),
+      header: JSON.stringify(rows[head.index].map((x) => String(x === null ? '' : x))),
+    });
   }
   if (!hasSplit && map.type === undefined) {
-    stats.warnings.push('没有「类型」列：金额为正时按支出处理，负数按支出取绝对值。要区分收入请在表里加「类型」列');
+    stats.warnings.push(i18n.t('没有「类型」列：金额为正时按支出处理，负数按支出取绝对值。要区分收入请在表里加「类型」列', null, opts && opts.lang));
   }
 
   // 预取库里已有四元组的出现次数，用于「限量补入」
@@ -407,15 +411,15 @@ function importTransactions(rows, opts) {
 function importCategories(rows, opts) {
   const userId = opts.userId || 'default';
   const head = findHeaderRow(rows, Object.keys(ALIASES));
-  if (head.index < 0 || head.score < 1) throw new Error('没认出表头，需要「名称」列。实际前几行：' + JSON.stringify(rows.slice(0, 3)));
+  if (head.index < 0 || head.score < 1) throw i18n.err('没认出表头，需要「名称」列。实际前几行：{rows}', { rows: JSON.stringify(rows.slice(0, 3)) });
   const map = buildColumnMap(rows[head.index], Object.keys(ALIASES));
   const stats = newStats('categories', map, rows[head.index]);
 
   if (map.name === undefined && map.category === undefined) {
-    throw new Error('缺少「名称」列。实际表头：' + JSON.stringify(rows[head.index].map((x) => String(x === null ? '' : x))));
+    throw i18n.err('缺少「名称」列。实际表头：{header}', { header: JSON.stringify(rows[head.index].map((x) => String(x === null ? '' : x))) });
   }
   const nameCol = map.name !== undefined ? map.name : map.category;
-  if (map.type === undefined) stats.warnings.push('没有「类型」列，全部按「支出」分类导入');
+  if (map.type === undefined) stats.warnings.push(i18n.t('没有「类型」列，全部按「支出」分类导入', null, opts && opts.lang));
 
   for (let i = head.index + 1; i < rows.length; i++) {
     const row = rows[i] || [];
@@ -446,11 +450,11 @@ function importCategories(rows, opts) {
 function importProjects(rows, opts) {
   const userId = opts.userId || 'default';
   const head = findHeaderRow(rows, Object.keys(ALIASES));
-  if (head.index < 0 || head.score < 1) throw new Error('没认出表头，需要「名称」列。实际前几行：' + JSON.stringify(rows.slice(0, 3)));
+  if (head.index < 0 || head.score < 1) throw i18n.err('没认出表头，需要「名称」列。实际前几行：{rows}', { rows: JSON.stringify(rows.slice(0, 3)) });
   const map = buildColumnMap(rows[head.index], Object.keys(ALIASES));
   const stats = newStats('projects', map, rows[head.index]);
   const nameCol = map.name !== undefined ? map.name : map.project;
-  if (nameCol === undefined) throw new Error('缺少「名称」列。实际表头：' + JSON.stringify(rows[head.index].map((x) => String(x === null ? '' : x))));
+  if (nameCol === undefined) throw i18n.err('缺少「名称」列。实际表头：{header}', { header: JSON.stringify(rows[head.index].map((x) => String(x === null ? '' : x))) });
 
   for (let i = head.index + 1; i < rows.length; i++) {
     const row = rows[i] || [];
@@ -480,11 +484,11 @@ function importProjects(rows, opts) {
 function importMembers(rows, opts) {
   const userId = opts.userId || 'default';
   const head = findHeaderRow(rows, Object.keys(ALIASES));
-  if (head.index < 0 || head.score < 1) throw new Error('没认出表头，需要「名称」列。实际前几行：' + JSON.stringify(rows.slice(0, 3)));
+  if (head.index < 0 || head.score < 1) throw i18n.err('没认出表头，需要「名称」列。实际前几行：{rows}', { rows: JSON.stringify(rows.slice(0, 3)) });
   const map = buildColumnMap(rows[head.index], Object.keys(ALIASES));
   const stats = newStats('members', map, rows[head.index]);
   const nameCol = map.name !== undefined ? map.name : map.member;
-  if (nameCol === undefined) throw new Error('缺少「名称」列。实际表头：' + JSON.stringify(rows[head.index].map((x) => String(x === null ? '' : x))));
+  if (nameCol === undefined) throw i18n.err('缺少「名称」列。实际表头：{header}', { header: JSON.stringify(rows[head.index].map((x) => String(x === null ? '' : x))) });
 
   for (let i = head.index + 1; i < rows.length; i++) {
     const row = rows[i] || [];
@@ -514,11 +518,11 @@ function importMembers(rows, opts) {
 function importMerchants(rows, opts) {
   const userId = opts.userId || 'default';
   const head = findHeaderRow(rows, Object.keys(ALIASES));
-  if (head.index < 0 || head.score < 1) throw new Error('没认出表头，需要「名称」列。实际前几行：' + JSON.stringify(rows.slice(0, 3)));
+  if (head.index < 0 || head.score < 1) throw i18n.err('没认出表头，需要「名称」列。实际前几行：{rows}', { rows: JSON.stringify(rows.slice(0, 3)) });
   const map = buildColumnMap(rows[head.index], Object.keys(ALIASES));
   const stats = newStats('merchants', map, rows[head.index]);
   const nameCol = map.name !== undefined ? map.name : map.merchant;
-  if (nameCol === undefined) throw new Error('缺少「名称」列。实际表头：' + JSON.stringify(rows[head.index].map((x) => String(x === null ? '' : x))));
+  if (nameCol === undefined) throw i18n.err('缺少「名称」列。实际表头：{header}', { header: JSON.stringify(rows[head.index].map((x) => String(x === null ? '' : x))) });
 
   for (let i = head.index + 1; i < rows.length; i++) {
     const row = rows[i] || [];
@@ -546,11 +550,11 @@ function importMerchants(rows, opts) {
 function importAccounts(rows, opts) {
   const userId = opts.userId || 'default';
   const head = findHeaderRow(rows, Object.keys(ALIASES));
-  if (head.index < 0 || head.score < 1) throw new Error('没认出表头，需要「名称」列。实际前几行：' + JSON.stringify(rows.slice(0, 3)));
+  if (head.index < 0 || head.score < 1) throw i18n.err('没认出表头，需要「名称」列。实际前几行：{rows}', { rows: JSON.stringify(rows.slice(0, 3)) });
   const map = buildColumnMap(rows[head.index], Object.keys(ALIASES));
   const stats = newStats('accounts', map, rows[head.index]);
   const nameCol = map.name !== undefined ? map.name : map.account;
-  if (nameCol === undefined) throw new Error('缺少「名称」列。实际表头：' + JSON.stringify(rows[head.index].map((x) => String(x === null ? '' : x))));
+  if (nameCol === undefined) throw i18n.err('缺少「名称」列。实际表头：{header}', { header: JSON.stringify(rows[head.index].map((x) => String(x === null ? '' : x))) });
 
   for (let i = head.index + 1; i < rows.length; i++) {
     const row = rows[i] || [];
@@ -604,8 +608,8 @@ const ENTITY_LABELS = {
  */
 function importRows(entity, rows, opts) {
   const fn = IMPORTERS[entity];
-  if (!fn) throw new Error('不支持的导入类型：' + entity + '（可选：' + Object.keys(IMPORTERS).join(' / ') + '）');
-  if (!Array.isArray(rows) || !rows.length) throw new Error('表格是空的，没有可导入的行');
+  if (!fn) throw i18n.err('不支持的导入类型：{entity}（可选：{list}）', { entity, list: Object.keys(IMPORTERS).join(' / ') });
+  if (!Array.isArray(rows) || !rows.length) throw i18n.err('表格是空的，没有可导入的行');
   return fn(rows, opts || {});
 }
 

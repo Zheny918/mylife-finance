@@ -40,6 +40,7 @@ const { handleApi } = require('./api');
 const { DATA_DIR, purgeUserData, tenantDataCount } = require('./db');
 const { DASHBOARD_DIR, dashboardPath } = require('./dashboard');
 const T = require('./tools');
+const i18n = require('./i18n');
 
 const TEMPLATE = path.join(__dirname, 'workbench-template.html');
 const LOGIN_TPL = path.join(__dirname, 'login-template.html');
@@ -93,6 +94,32 @@ function sendFile(req, res, file, type) {
   return true;
 }
 
+/**
+ * 发渲染过的 HTML 模板（带语言）。
+ * 与 sendFile 的区别：模板里的 {{LANG}} / {{I18N}} 要按请求语言替换，所以必须先整份读进内存。
+ * 5 个页面模板都很小（最大 100KB 级），且已 Cache-Control: no-store，不做 304 协商。
+ * ?lang=xx 时顺便写 Cookie，让后续跳转（如登录后的 /）保持同一语言。
+ */
+function sendTemplate(req, res, file, url) {
+  const lang = i18n.fromRequest(req, url);
+  const body = i18n.renderHtml(file, lang);
+  if (body === null) return false;
+  const headers = {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+    Vary: 'Accept-Language, Cookie',
+  };
+  if (url && url.searchParams.get('lang')) headers['Set-Cookie'] = i18n.cookieHeader(lang);
+  res.writeHead(200, headers);
+  if (req.method === 'HEAD') {
+    res.end();
+    return true;
+  }
+  res.end(body);
+  return true;
+}
+
 function text(res, code, body, extra) {
   res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...(extra || {}) });
   res.end(body);
@@ -116,6 +143,20 @@ function redirect(res, to, extra) {
   res.end();
   return true;
 }
+
+/**
+ * 本次请求的语言（?lang= → Cookie → Accept-Language → MYLF_LANG → zh-CN）。
+ * 与页面渲染走同一个 i18n.fromRequest，保证「页面是英文、报错是中文」这种割裂不会出现。
+ */
+function langOf(req, url) {
+  return i18n.fromRequest(req, url);
+}
+
+/** 取一条按当前请求语言渲染的文案 */
+function msg(req, url, id, vars) {
+  return i18n.t(id, vars, langOf(req, url));
+}
+
 
 function readJson(req) {
   return new Promise((resolve) => {
@@ -235,7 +276,7 @@ async function handleAdmin(req, res, url, me) {
 
   if (me.role !== 'admin') {
     audit.log('admin.denied', { req, userId: me.userId, detail: { method: req.method, path: p } });
-    return json(res, 403, { ok: false, error: '只有管理员可以管理用户' });
+    return json(res, 403, { ok: false, error: msg(req, url, '只有管理员可以管理用户') });
   }
 
   if (p === '/api/admin/users' && req.method === 'GET' && url.searchParams.get('stats')) {
@@ -273,18 +314,18 @@ async function handleAdmin(req, res, url, me) {
       });
       return json(res, 200, { ok: true, user, token, reclaimed: !!reclaimed });
     } catch (e) {
-      return json(res, 400, { ok: false, error: e.message });
+      return json(res, 400, { ok: false, error: i18n.localizeError(e, langOf(req, url)) });
     }
   }
 
   const m = /^\/api\/admin\/users\/([^/]+)(?:\/(password|token|disabled))?$/.exec(p);
-  if (!m) return json(res, 404, { ok: false, error: '未找到接口: ' + req.method + ' ' + p });
+  if (!m) return json(res, 404, { ok: false, error: msg(req, url, '未找到接口: {method} {path}', { method: req.method, path: p }) });
 
   let userId;
   try {
     userId = decodeURIComponent(m[1]);
   } catch {
-    return json(res, 400, { ok: false, error: '用户名编码错误' });
+    return json(res, 400, { ok: false, error: msg(req, url, '用户名编码错误') });
   }
   const action = m[2];
 
@@ -312,18 +353,19 @@ async function handleAdmin(req, res, url, me) {
     }
     if (req.method === 'DELETE' && !action) {
       if (userId === me.userId) {
-        return json(res, 400, { ok: false, error: '不能删除当前登录的账号' });
+        return json(res, 400, { ok: false, error: msg(req, url, '不能删除当前登录的账号') });
       }
       if (!url.searchParams.has('purge')) {
         return json(res, 400, {
           ok: false,
-          error: '请明确指定 purge=0（只删账号，保留账本）或 purge=1（连账本一起删）',
+          error: msg(req, url, '请明确指定 purge=0（只删账号，保留账本）或 purge=1（连账本一起删）'),
           stats: tenantDataCount(userId),
         });
       }
       const purge = /^(1|true|yes)$/i.test(String(url.searchParams.get('purge') || ''));
       const pre = accounts.canDelete(userId);
-      if (!pre.ok) return json(res, 400, { ok: false, error: pre.error });
+      // canDelete 返回的是 msgid 原文（中文），这里按请求语言渲染一次
+      if (!pre.ok) return json(res, 400, { ok: false, error: msg(req, url, pre.error) });
 
       // 先清数据（事务，失败则账号未动），再删账号。顺序不能反：
       // 反过来的话「清数据失败」会留下一个删不掉的空壳账号。
@@ -344,9 +386,9 @@ async function handleAdmin(req, res, url, me) {
       return json(res, 200, { ok: true, ...del, purged: counts });
     }
   } catch (e) {
-    return json(res, 400, { ok: false, error: e.message });
+    return json(res, 400, { ok: false, error: i18n.localizeError(e, langOf(req, url)) });
   }
-  return json(res, 405, { ok: false, error: '不支持的方法: ' + req.method });
+  return json(res, 405, { ok: false, error: msg(req, url, '不支持的方法: {method}', { method: req.method }) });
 }
 
 /* ---------------------------------------------------------------- 自助接口 */
@@ -358,18 +400,18 @@ async function handleAuth(req, res, url, me, opts) {
     const body = await readJson(req);
     const userId = String(body.userId || '').trim();
     const password = String(body.password || '');
-    if (!userId || !password) return json(res, 400, { ok: false, error: '用户名和密码都不能为空' });
+    if (!userId || !password) return json(res, 400, { ok: false, error: msg(req, url, '用户名和密码都不能为空') });
 
     const key = failKey(req, userId);
     if (isLocked(key)) {
       audit.log('login.locked', { req, userId, detail: { reason: 'too_many_attempts' } });
-      return json(res, 429, { ok: false, error: '尝试次数过多，请 1 分钟后再试' });
+      return json(res, 429, { ok: false, error: msg(req, url, '尝试次数过多，请 1 分钟后再试') });
     }
     const user = accounts.authenticate(userId, password);
     if (!user) {
       noteFail(key);
       audit.log('login.fail', { req, userId });
-      return json(res, 401, { ok: false, error: '用户名或密码不正确' });
+      return json(res, 401, { ok: false, error: msg(req, url, '用户名或密码不正确') });
     }
     clearFail(key);
     usage.mark(user.userId, 'login', audit.clientIp(req));
@@ -388,11 +430,11 @@ async function handleAuth(req, res, url, me, opts) {
   }
 
   // 以下都需要已登录
-  if (!me) return json(res, 401, { ok: false, error: '未登录' });
+  if (!me) return json(res, 401, { ok: false, error: msg(req, url, '未登录') });
 
   if (p === '/api/auth/me' && req.method === 'GET') {
     const u = accounts.getUser(me.userId);
-    if (!u) return json(res, 401, { ok: false, error: '账号不存在' });
+    if (!u) return json(res, 401, { ok: false, error: msg(req, url, '账号不存在') });
     return json(res, 200, { ok: true, ...u, via: me.via });
   }
 
@@ -401,7 +443,7 @@ async function handleAuth(req, res, url, me, opts) {
     const ok = accounts.authenticate(me.userId, String(body.currentPassword || ''));
     if (!ok) {
       audit.log('password.change.fail', { req, userId: me.userId, detail: { reason: 'wrong_current' } });
-      return json(res, 400, { ok: false, error: '当前密码不正确' });
+      return json(res, 400, { ok: false, error: msg(req, url, '当前密码不正确') });
     }
     const user = accounts.setPassword(me.userId, body.newPassword, { mustChange: false });
     audit.log('password.change', { req, userId: me.userId });
@@ -416,7 +458,7 @@ async function handleAuth(req, res, url, me, opts) {
     return json(res, 200, { ok: true, user }, { 'Set-Cookie': accounts.sessionCookie(user.userId) });
   }
 
-  return json(res, 404, { ok: false, error: '未找到接口: ' + req.method + ' ' + p });
+  return json(res, 404, { ok: false, error: msg(req, url, '未找到接口: {method} {path}', { method: req.method, path: p }) });
 }
 
 /* ---------------------------------------------------------------- 主入口 */
@@ -457,7 +499,7 @@ async function handleWeb(req, res, url, opts) {
     const allowed = p === '/account' || p === '/logout' || p.startsWith('/api/auth/') || p.startsWith('/vendor/');
     if (!allowed) {
       if (p.startsWith('/api/')) {
-        return json(res, 403, { ok: false, error: '首次登录需要先修改密码', mustChange: true, next: '/account?force=1' });
+        return json(res, 403, { ok: false, error: msg(req, url, '首次登录需要先修改密码'), mustChange: true, next: '/account?force=1' });
       }
       return redirect(res, '/account?force=1');
     }
@@ -469,14 +511,14 @@ async function handleWeb(req, res, url, opts) {
     return true;
   }
   if (p.startsWith('/api/admin/')) {
-    if (!me) return json(res, 401, { ok: false, error: '未登录' });
+    if (!me) return json(res, 401, { ok: false, error: msg(req, url, '未登录') });
     await handleAdmin(req, res, url, me);
     return true;
   }
 
   // ---- 工作台 REST：userId 由服务端注入
   if (p.startsWith('/api/')) {
-    if (!me) return json(res, 401, { ok: false, error: '未登录', login: '/login' });
+    if (!me) return json(res, 401, { ok: false, error: msg(req, url, '未登录'), login: '/login' });
     await handleApi(req, res, url, me);
     return true;
   }
@@ -486,26 +528,26 @@ async function handleWeb(req, res, url, opts) {
 
   if (p === '/login') {
     if (me) return redirect(res, '/');
-    if (sendFile(req, res, LOGIN_TPL, 'text/html; charset=utf-8')) return true;
+    if (sendTemplate(req, res, LOGIN_TPL, url)) return true;
     return text(res, 500, '登录页模板缺失：' + LOGIN_TPL);
   }
 
   if (p === '/' || p === '/index.html' || p === '/workbench' || p === '/workbench.html') {
     if (!me) return redirect(res, '/login');
-    if (sendFile(req, res, TEMPLATE, 'text/html; charset=utf-8')) return true;
+    if (sendTemplate(req, res, TEMPLATE, url)) return true;
     return text(res, 500, '工作台模板缺失：' + TEMPLATE);
   }
 
   if (p === '/account') {
     if (!me) return redirect(res, '/login');
-    if (sendFile(req, res, ACCOUNT_TPL, 'text/html; charset=utf-8')) return true;
+    if (sendTemplate(req, res, ACCOUNT_TPL, url)) return true;
     return text(res, 500, '账号页模板缺失：' + ACCOUNT_TPL);
   }
 
   if (p === '/admin') {
     if (!me) return redirect(res, '/login');
-    if (me.role !== 'admin') return text(res, 403, '只有管理员可以访问用户管理页。');
-    if (sendFile(req, res, ADMIN_TPL, 'text/html; charset=utf-8')) return true;
+    if (me.role !== 'admin') return text(res, 403, msg(req, url, '只有管理员可以访问用户管理页。'));
+    if (sendTemplate(req, res, ADMIN_TPL, url)) return true;
     return text(res, 500, '管理页模板缺失：' + ADMIN_TPL);
   }
 

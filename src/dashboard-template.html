@@ -1,7 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="{{LANG}}">
 <head>
 <meta charset="UTF-8" />
+<script id="mylf-i18n" type="application/json">{{I18N}}</script>
+<script src="/vendor/i18n.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>MyLife 财务看板</title>
 <script>/*__CHARTJS__*/</script>
@@ -84,8 +86,10 @@ function initFilters() {
   const aSel = document.getElementById('fAccount'), cSel = document.getElementById('fCategory');
   accounts.forEach(a => { const o = document.createElement('option'); o.value = a; o.textContent = a; aSel.appendChild(o); });
   cats.forEach(c => { const o = document.createElement('option'); o.value = c; o.textContent = c; cSel.appendChild(o); });
-  document.getElementById('genAt').textContent =
-    '生成时间：' + new Date(DATA.generatedAt).toLocaleString('zh-CN') + '　·　统计年份：' + DATA.year + ' 年';
+  document.getElementById('genAt').textContent = T('生成时间：{at}　·　统计年份：{year} 年', {
+    at: new Date(DATA.generatedAt).toLocaleString(window.__MYLF_NUM_LOCALE || 'zh-CN'),
+    year: DATA.year,
+  });
   ['fFrom','fTo','fType','fAccount','fCategory'].forEach(id => document.getElementById(id).addEventListener('change', render));
   document.getElementById('fReset').addEventListener('click', () => {
     ['fFrom','fTo','fType','fAccount','fCategory'].forEach(id => document.getElementById(id).value = '');
@@ -132,7 +136,7 @@ function render() {
   // 明细表（本月交易，可按条件筛选）
   const body = document.getElementById('txBody');
   body.innerHTML = '';
-  document.getElementById('rowCount').textContent = '（' + rows.length + ' 笔）';
+  document.getElementById('rowCount').textContent = T('（{n} 笔）', { n: rows.length });
   document.getElementById('emptyHint').style.display = rows.length ? 'none' : 'block';
   rows.slice(0, 500).forEach(r => {
     const tr = document.createElement('tr');
@@ -148,7 +152,7 @@ function initTrend() {
   trendChart = new Chart(document.getElementById('trendChart'), {
     type: 'line',
     data: {
-      labels: DATA.trend.map(t => Number(t.month.slice(5, 7)) + '月'),
+      labels: DATA.trend.map(t => T('{m} 月', { m: Number(t.month.slice(5, 7)) })),
       datasets: [
         { label: '收入', data: DATA.trend.map(t => t.income), borderColor: '#dc2626', backgroundColor: 'rgba(220,38,38,.08)', tension: .3, fill: true },
         { label: '支出', data: DATA.trend.map(t => t.expense), borderColor: '#16a34a', backgroundColor: 'rgba(22,163,74,.08)', tension: .3, fill: true },

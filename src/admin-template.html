@@ -1,7 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="{{LANG}}">
 <head>
 <meta charset="UTF-8" />
+<script id="mylf-i18n" type="application/json">{{I18N}}</script>
+<script src="/vendor/i18n.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>用户管理 · MyLife 财务工作台</title>
 <style>
@@ -164,10 +166,14 @@ function rowHtml(u) {
   const self = ME && ME.userId === u.userId;
   const s = u.usage || {};
   const activity =
-    '<div class="tiny">登录 ' + (s.lastLoginAt ? esc(short(s.lastLoginAt)) : '从未') + '</div>' +
-    '<div class="tiny">MCP ' + (s.lastTokenAt ? esc(short(s.lastTokenAt)) : '从未') + '</div>';
+    '<div class="tiny">' +
+    T('登录 {when}', { when: s.lastLoginAt ? esc(short(s.lastLoginAt)) : T('从未') }) +
+    '</div>' +
+    '<div class="tiny">MCP ' +
+    (s.lastTokenAt ? esc(short(s.lastTokenAt)) : T('从未')) +
+    '</div>';
   return `<tr>
-    <td><b>${esc(u.userId)}</b>${self ? ' <span class="muted">(我)</span>' : ''}</td>
+    <td><b>${esc(u.userId)}</b>${self ? ` <span class="muted">${T('（我）')}</span>` : ''}</td>
     <td>${esc(u.label) || '<span class="muted">—</span>'}</td>
     <td>${role}</td>
     <td>${st}${u.mustChange ? ' <span class="tag warn">待改密</span>' : ''}</td>
@@ -175,7 +181,7 @@ function rowHtml(u) {
     <td>${activity}</td>
     <td>
       <button data-act="pwd" data-u="${esc(u.userId)}">重置密码</button>
-      <button data-act="tok" data-u="${esc(u.userId)}">轮换 token</button>
+      <button data-act="tok" data-u="${esc(u.userId)}">${T('轮换 token')}</button>
       <button data-act="${u.disabled ? 'enable' : 'disable'}" data-u="${esc(u.userId)}">${u.disabled ? '启用' : '停用'}</button>
       <button class="danger" data-act="del" data-u="${esc(u.userId)}">删除</button>
     </td>
@@ -196,9 +202,9 @@ async function load() {
   const note = $('retired-note');
   if (retired.length) {
     note.style.display = 'block';
-    note.innerHTML = '已删除但账本仍在：' + retired
+    note.innerHTML = T('已删除但账本仍在：') + retired
       .map((r) => '<b>' + esc(r.userId) + '</b>（' + esc(String(r.at || '').slice(0, 10)) + '）').join('、') +
-      '。直接重建同名用户会被拒绝，需要勾选上面的「接管旧账本」。';
+      T('。直接重建同名用户会被拒绝，需要勾选上面的「接管旧账本」。');
   } else {
     note.style.display = 'none';
   }
@@ -206,12 +212,12 @@ async function load() {
 
 const EV = {
   'login.ok': '登录成功', 'login.fail': '登录失败', 'login.locked': '登录被限速',
-  'login.via_token': 'token 换登录', 'logout': '退出登录',
+  'login.via_token': T('token 换登录'), 'logout': T('退出登录'),
   'password.change': '修改密码', 'password.change.fail': '改密失败',
   'sessions.revoke_others': '下线其他设备',
   'admin.denied': '非管理员访问', 'admin.user.create': '创建用户', 'admin.user.delete': '删除用户',
-  'admin.user.disabled': '停用/启用', 'admin.password.reset': '重置密码', 'admin.token.rotate': '轮换 token',
-  'mcp.bad_token': 'MCP token 无效', 'mcp.forbidden': 'MCP 越权被拦',
+  'admin.user.disabled': T('停用/启用'), 'admin.password.reset': T('重置密码'), 'admin.token.rotate': T('轮换 token'),
+  'mcp.bad_token': T('MCP token 无效'), 'mcp.forbidden': T('MCP 越权被拦'),
 };
 
 async function loadAudit() {
@@ -241,20 +247,20 @@ async function act(kind, userId, btn) {
   lmsg.className = 'msg';
   lmsg.textContent = '';
   if (kind === 'pwd') {
-    const pw = prompt(`给 ${userId} 设置新密码（至少 8 位）：`);
+    const pw = prompt(T('给 {id} 设置新密码（至少 8 位）：', { id: userId }));
     if (!pw) return;
     btn.disabled = true;
     try {
       await j('POST', '/api/admin/users/' + encodeURIComponent(userId) + '/password', { password: pw, mustChange: true });
       lmsg.className = 'msg ok';
-      lmsg.textContent = `已重置 ${userId} 的密码，其旧会话已全部失效；对方下次登录会被要求立即改密。`;
+      lmsg.textContent = T('已重置 {id} 的密码，其旧会话已全部失效；对方下次登录会被要求立即改密。', { id: userId });
       await load(); await loadAudit();
     } catch (e) { lmsg.className = 'msg bad'; lmsg.textContent = e.message; }
     finally { btn.disabled = false; }
     return;
   }
   if (kind === 'tok') {
-    if (!confirm(`轮换 ${userId} 的 MCP token？\n旧 token 立即失效，需要同步更新 Octop 连接器的 Headers。`)) return;
+    if (!confirm(T('轮换 {id} 的 MCP token？\n旧 token 立即失效，需要同步更新 Octop 连接器的 Headers。', { id: userId }))) return;
     btn.disabled = true;
     try {
       const d = await j('POST', '/api/admin/users/' + encodeURIComponent(userId) + '/token', {});
@@ -265,7 +271,7 @@ async function act(kind, userId, btn) {
     return;
   }
   if (kind === 'del') {
-    if (!confirm(`确定删除账号「${userId}」？`)) return;
+    if (!confirm(T('确定删除账号「{id}」？', { id: userId }))) return;
 
     let total = 0;
     try {
@@ -274,9 +280,9 @@ async function act(kind, userId, btn) {
     } catch (e) { /* 拿不到统计就按 0 展示 */ }
 
     const purge = confirm(
-      `「${userId}」名下有约 ${total} 条业务数据（交易/账户/分类等）。\n\n` +
-      `点「确定」= 连数据一起删，不可恢复\n` +
-      `点「取消」= 只删账号，账本保留（同名重建需勾选「接管旧账本」）`
+      T('「{id}」名下有约 {n} 条业务数据（交易/账户/分类等）。\n\n', { id: userId, n: total }) +
+      T('点「确定」= 连数据一起删，不可恢复\n') +
+      T('点「取消」= 只删账号，账本保留（同名重建需勾选「接管旧账本」）')
     );
 
     btn.disabled = true;
@@ -284,8 +290,8 @@ async function act(kind, userId, btn) {
       const d = await j('DELETE', '/api/admin/users/' + encodeURIComponent(userId) + '?purge=' + (purge ? '1' : '0'));
       lmsg.className = 'msg ok';
       lmsg.textContent = purge
-        ? `已删除 ${userId} 并清空其账本数据。`
-        : `已删除 ${userId}，账本保留；该用户名已标记为「已删除」，同名重建需勾选接管。`;
+        ? T('已删除 {id} 并清空其账本数据。', { id: userId })
+        : T('已删除 {id}，账本保留；该用户名已标记为「已删除」，同名重建需勾选接管。', { id: userId });
       await load(); await loadAudit();
     } catch (e) { lmsg.className = 'msg bad'; lmsg.textContent = e.message; }
     finally { btn.disabled = false; }
@@ -319,8 +325,8 @@ $('cf').addEventListener('submit', async (e) => {
     showToken(d.token);
     msg.className = 'msg ok';
     msg.textContent = d.reclaimed
-      ? `已创建 ${d.user.userId}，并接管其原有账本。`
-      : `已创建 ${d.user.userId}。已自动建账本并播种 137 个默认分类；首次登录会要求改密。`;
+      ? T('已创建 {id}，并接管其原有账本。', { id: d.user.userId })
+      : T('已创建 {id}。已自动建账本并播种 137 个默认分类；首次登录会要求改密。', { id: d.user.userId });
     $('nu').value = ''; $('nl').value = ''; $('np').value = ''; $('nreclaim').checked = false;
     await load(); await loadAudit();
   } catch (e2) {
@@ -339,7 +345,7 @@ $('cf').addEventListener('submit', async (e) => {
         '<div class="panel">只有管理员能访问此页。<a href="/">返回工作台</a></div>';
       return;
     }
-    $('who').textContent = ME.userId + ' · 管理员';
+    $('who').textContent = T('{id} · 管理员', { id: ME.userId });
     await load();
     await loadAudit();
   } catch (e) {

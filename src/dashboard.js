@@ -10,6 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { db, DATA_DIR } = require('./db');
+const i18n = require('./i18n');
 
 // 看板快照按用户分文件：多人共用一套服务时，谁生成的就归谁，不会互相覆盖
 const DASHBOARD_DIR = path.join(DATA_DIR, 'dashboards');
@@ -82,14 +83,14 @@ function expenseByL1Range(userId, from, to) {
     let cur = byId.get(id);
     let guard = 0;
     while (cur && cur.parent_id && guard++ < 10) cur = byId.get(cur.parent_id);
-    return cur ? cur.name : '未分类';
+    return cur ? cur.name : i18n.t('未分类');
   };
   const rows = db.prepare(
     "SELECT category_id, COALESCE(SUM(amount),0) amount FROM transactions WHERE user_id=? AND type='EXPENSE' AND date>=? AND date<? GROUP BY category_id"
   ).all(userId, from, to);
   const agg = new Map();
   for (const r of rows) {
-    const key = r.category_id ? rootName(r.category_id) : '未分类';
+    const key = r.category_id ? rootName(r.category_id) : i18n.t('未分类');
     agg.set(key, (agg.get(key) || 0) + Number(r.amount || 0));
   }
   return [...agg.entries()]
@@ -199,7 +200,11 @@ function buildDashboard(args) {
   const data = getDashboardData(userId, { year: args.year, month: args.month });
   data.transactions = monthTransactions(userId, data.year, data.month); // 兼容旧快照字段
   const tplPath = path.join(__dirname, 'dashboard-template.html');
-  let tpl = fs.readFileSync(tplPath, 'utf8');
+  // 看板是一份**落盘**的静态快照，只能有一种语言 ⇒ 用「本次调用」的语言渲染
+  // （MCP tools/call 与工作台请求都会用 i18n.withLang 设好；CLI 下取 MYLF_LANG）。
+  const lang = i18n.currentLang();
+  const rendered = i18n.renderHtml(tplPath, lang);
+  let tpl = rendered === null ? fs.readFileSync(tplPath, 'utf8') : rendered;
   const chartSrc = fs.readFileSync(path.join(__dirname, 'vendor', 'chart.umd.js'), 'utf8');
   tpl = tpl.replace('/*__CHARTJS__*/', () => chartSrc);
   tpl = tpl.replace('/*__DATA__*/', () => JSON.stringify(data));
@@ -219,9 +224,7 @@ function buildDashboard(args) {
   };
   if (!PUBLIC_BASE) {
     result.hint =
-      '未设置 MYLF_PUBLIC_BASE_URL，只能返回容器内路径与相对路径。' +
-      '容器部署时请把它设成对外可访问的基址（如 http://192.168.130.8:3458），' +
-      '否则 Octop / 浏览器都打不开这个文件；设置后本字段会变成可点击的完整 URL。';
+      i18n.t('未设置 MYLF_PUBLIC_BASE_URL，只能返回容器内路径与相对路径。容器部署时请把它设成对外可访问的基址（如 http://192.168.130.8:3458），否则 Octop / 浏览器都打不开这个文件；设置后本字段会变成可点击的完整 URL。');
   }
   return result;
 }
