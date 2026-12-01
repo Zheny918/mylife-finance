@@ -7,7 +7,9 @@
  */
 import fs from 'node:fs';
 
-const BASE = process.env.BASE || 'http://127.0.0.1:3458';
+// BASE 与 SMOKE_BASE 都认：其余脚本统一用 SMOKE_BASE，只认 BASE 会在批量跑时
+// 悄悄打到默认端口（曾因此把 1.3.0 的实例当成 1.3.1 报错版本不符）。
+const BASE = process.env.BASE || process.env.SMOKE_BASE || 'http://127.0.0.1:3458';
 const ADMIN_USER = process.env.SMOKE_ADMIN_USER || 'admin';
 const ADMIN_PW = process.env.SMOKE_ADMIN_PASSWORD || 'AdminPass123';
 // serverInfo.version 必须跟着 package.json 走（曾经两个入口各硬编码 '1.0.0'，发到 1.3.0 还报 1.0.0）
