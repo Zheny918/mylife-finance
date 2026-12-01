@@ -184,12 +184,12 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/
 | `test-workbench-v2.mjs` | 69 | 卡号/备注、余额调整三条路径、时分秒、按年/分类/关键词查询、**分页（page/pageSize/total/pages/sum 九条）**、六维报表聚合、分类同名校验 11 条 |
 | `test-workbench-dom.mjs` | 78 | 不需要浏览器：桩 DOM + 假 fetch/Chart，在 `vm` 里真跑模板脚本；首页 3 张图、混合图类型、11 页签、日期区间控件、**分页条与两行合计**、**报表默认今年**、**报表十张图（四维度各拆收入/支出、按 id 认领取数口径）**、**分类默认折叠与展开**；`DOM_LANG=en` 再跑一遍英文 |
 | `test-i18n-category.mjs` | 25 | 内置分类英文名齐全且唯一；用英文名记账（`Dining Out`）落到既有中文分类而不是新建；`一级/二级` 路径；老库自动回填；`nameEn` 的增/改/清空 |
-| `test-api-import.mjs` | 29 | 导入 API 端到端：别名识别、重复导入、CSV、各类 400 |
+| `test-api-import.mjs` | 31 | 导入 API 端到端：别名识别、重复导入、CSV、各类 400，以及**伪造 `x-user-id` 无效**（1.1.1 起身份只由服务端决定）。**不幂等**，需全新 `MYLF_DATA_DIR` |
 | `test-importers.mjs` | 64 | 六类导入映射：多格式日期、千分位、分类路径、幂等、同名归一、用户隔离 |
 | `test-webapp-frontend.mjs` | 20 | 从模板里抠出 `api()` 在 `vm` 里跑；另含「`headers` 未初始化」静态扫描（1.1.4 那个写入全挂的 bug 就是它守住的） |
 | `make-test-xlsx.mjs` | 20 | 自建 xlsx 后回读：共享字符串、日期序列号、inlineStr、XML 转义、CSV 引号 |
 
-合计 **484 项 0 失败**（其中 `test-workbench-dom` 中英各 78 项、按两遍计 156；`make-test-xlsx` 的 20 项自检单独跑）。其中需起实例的 215 项（46+31+42+27+69）在「**从镜像归档解出应用层直接 `node server-http.js`**」的实例上重跑同样全过，且与工作区源码逐字节比对一致 —— 证明打进 tar 的代码能跑，不只是源码树能跑。前端两套还会从该实例真实返回的 HTML 里再抠一次脚本执行。
+合计 **486 项 0 失败**（其中 `test-workbench-dom` 中英各 78 项、按两遍计 156；`make-test-xlsx` 的 20 项自检单独跑）。其中需起实例的 215 项（46+31+42+27+69）在「**从镜像归档解出应用层直接 `node server-http.js`**」的实例上重跑同样全过，且与工作区源码逐字节比对一致 —— 证明打进 tar 的代码能跑，不只是源码树能跑。前端两套还会从该实例真实返回的 HTML 里再抠一次脚本执行。
 
 ## 7 分类硬约束（1.2.2 起）
 
