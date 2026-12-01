@@ -2,18 +2,27 @@
 /*
  * Excel 导入 API 端到端测试
  *
- * 前置：在临时数据目录上启动工作台（不要用真实库）
- *   MYLF_DATA_DIR=C:/zzytest/_wbtest MYLF_WB_PORT=3471 node workbench.js &
+ * 前置：在**临时数据目录**上启动本地工作台（不要用真实库）
+ *   MYLF_DATA_DIR=C:/zzytest/_apitest MYLF_WB_PORT=3471 MYLF_WB_USER=apitest node workbench.js
  *   node scripts/test-api-import.mjs http://127.0.0.1:3471
+ *
+ * ⚠ **不幂等**：它断言精确条数（首次 3 行新增、再导 0 新增），
+ *   每跑一次都要用全新的 MYLF_DATA_DIR，否则第二次起会因为「数据已存在」而误报失败。
+ *
+ * ★ 身份从哪来（1.1.1 起的变化）：
+ *   `x-user-id` 请求头早已**彻底失效** —— 服务端不读它。工作台是单机单用户入口，
+ *   身份固定取启动时的 `MYLF_WB_USER`（默认 default），由 `workbench.js` 注入到
+ *   `handleWeb(..., { localIdentity })`。多人共用请用 `server-http.js`，那是登录 + 会话 Cookie。
+ *   本脚本因此**不发任何身份头**，并把「伪造 x-user-id 无效」当成一条断言来守。
  */
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeXlsx } from './lib/xlsx-writer.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = process.argv[2] || 'http://127.0.0.1:3471';
-const UID = 'apitest';
+// 仅用于打印与断言，服务端身份以它自己启动时的 MYLF_WB_USER 为准
+const UID = process.env.MYLF_WB_USER || 'default';
 
 let pass = 0;
 let fail = 0;
@@ -22,10 +31,11 @@ function ok(name, cond, extra) {
   else { fail++; console.log('  FAIL ' + name + (extra !== undefined ? '  -> ' + JSON.stringify(extra) : '')); }
 }
 
-async function call(method, pathname, body) {
+/** 发请求。绝不发身份头 —— 身份由服务端决定。 */
+async function call(method, pathname, body, extraHeaders) {
   const res = await fetch(BASE + pathname, {
     method,
-    headers: { 'Content-Type': 'application/json', 'x-user-id': UID },
+    headers: { 'Content-Type': 'application/json', ...(extraHeaders || {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
@@ -35,7 +45,7 @@ async function call(method, pathname, body) {
 }
 
 async function main() {
-  console.log('目标服务: ' + BASE + '  userId=' + UID);
+  console.log('目标服务: ' + BASE + '  期望身份(服务端 MYLF_WB_USER): ' + UID);
 
   // 构造测试文件
   const txRows = [
@@ -142,6 +152,24 @@ async function main() {
   console.log('\n== 首页统计已反映新数据 ==');
   const sum = await call('GET', '/api/summary');
   ok('本年交易笔数 > 0', sum.json && sum.json.yearTxCount > 0, sum.json && sum.json.yearTxCount);
+
+  console.log('\n== 伪造 x-user-id 不再有效（1.1.1 起移除）==');
+  const before = (await call('GET', '/api/transactions?limit=100')).json.count;
+  const forged = await call(
+    'POST',
+    '/api/import/transactions',
+    {
+      filename: 'forged.csv',
+      data: Buffer.from('\ufeff日期,金额,账户,说明\n2026-10-10,66,微信,伪造身份头\n', 'utf8').toString('base64'),
+    },
+    { 'x-user-id': 'attacker' }
+  );
+  ok('带 x-user-id 头仍能正常导入', forged.json && forged.json.created === 1, forged.json && forged.json);
+  const after = await call('GET', '/api/transactions?limit=100');
+  ok('落在服务端身份下，没另起一本账', after.json && after.json.count === before + 1, {
+    before,
+    after: after.json && after.json.count,
+  });
 
   console.log(`\n合计 ${pass} 通过 / ${fail} 失败`);
   if (fail) process.exit(1);

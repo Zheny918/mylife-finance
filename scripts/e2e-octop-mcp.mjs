@@ -5,9 +5,13 @@
  * ⚠ 本脚本**不幂等**：它会造数据并断言精确条数（如「伪造 userId 只读到 1 条」）。
  *   每跑一次都要用全新的 MYLF_DATA_DIR，否则第二次起会因数据累积而误报失败。
  */
+import fs from 'node:fs';
+
 const BASE = process.env.BASE || 'http://127.0.0.1:3458';
 const ADMIN_USER = process.env.SMOKE_ADMIN_USER || 'admin';
 const ADMIN_PW = process.env.SMOKE_ADMIN_PASSWORD || 'AdminPass123';
+// serverInfo.version 必须跟着 package.json 走（曾经两个入口各硬编码 '1.0.0'，发到 1.3.0 还报 1.0.0）
+const PKG_VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 let sessionId = null;
 let pass = 0;
 let fail = 0;
@@ -97,6 +101,7 @@ const payload = (r) => JSON.parse(r.body.result.content[0].text);
   ok('initialize 返回 200', init.status === 200);
   ok('下发 Mcp-Session-Id', !!sessionId, '缺失');
   ok('serverInfo.name 正确', init.body.result.serverInfo.name === 'mylife-finance');
+  ok('serverInfo.version 跟 package.json 一致', init.body.result.serverInfo.version === PKG_VERSION, init.body.result.serverInfo.version);
   ok('声明 tools 能力', !!init.body.result.capabilities.tools);
 
   const noted = await rpc('alice', { jsonrpc: '2.0', method: 'notifications/initialized' });

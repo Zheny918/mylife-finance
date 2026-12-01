@@ -4,6 +4,7 @@
  * 协议：每行一个 JSON-RPC 2.0 对象（newline-delimited）。
  * 仅向 stdout 写合法 JSON-RPC；所有日志走 stderr，避免污染协议流。
  */
+const { version: SERVER_VERSION } = require('./src/version');
 const tools = require('./src/tools');
 
 const TOOL_DEFS = tools.list.map((t) => ({
@@ -38,7 +39,7 @@ function handle(msg) {
       const pv = msg.params && msg.params.protocolVersion;
       send({
         jsonrpc: '2.0', id: msg.id,
-        result: { protocolVersion: pv, capabilities: { tools: {} }, serverInfo: { name: 'mylife-finance', version: '1.0.0' } },
+        result: { protocolVersion: pv, capabilities: { tools: {} }, serverInfo: { name: 'mylife-finance', version: SERVER_VERSION } },
       });
     } else if (msg.method === 'notifications/initialized') {
       // 无需响应

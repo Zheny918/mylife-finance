@@ -34,6 +34,7 @@
  */
 const http = require('node:http');
 const crypto = require('node:crypto');
+const { version: SERVER_VERSION } = require('./src/version');
 const tools = require('./src/tools');
 const i18n = require('./src/i18n');
 const accounts = require('./src/accounts');
@@ -92,7 +93,7 @@ function rpcHandle(msg, userId, lang) {
           result: {
             protocolVersion: pv,
             capabilities: { tools: { listChanged: false } },
-            serverInfo: { name: 'mylife-finance', version: '1.0.0', transport: 'streamable-http' },
+            serverInfo: { name: 'mylife-finance', version: SERVER_VERSION, transport: 'streamable-http' },
           },
         };
       }
