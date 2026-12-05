@@ -13,7 +13,7 @@
 #
 # 起之前确认镜像名（导入 tar 后可能被加成 <none>）：
 #   docker images | grep mylife
-# 若不是 mylife-finance-mcp:1.3.2，改下面 MCP 的 image: 一行。
+# 若不是 mylife-finance-mcp:1.3.3，改下面 MCP 的 image: 一行。
 #
 # 起来后逐层验证（顺序别跳）：
 #   curl -s http://127.0.0.1:3458/health                      # 宿主上：MCP 活着
@@ -55,7 +55,7 @@ services:
       - mylife_net
 
   mylife-finance-mcp:
-    image: mylife-finance-mcp:1.3.2
+    image: mylife-finance-mcp:1.3.3
     container_name: mylife-finance-mcp
     restart: unless-stopped
 
@@ -80,6 +80,13 @@ services:
       # 设 "0" 关闭「新用户首次访问自动开通租户 + 播种 137 个默认分类」
       # MYLF_HTTP_AUTO_TENANT: "0"
 
+      # 日志档位（stdout，docker logs 看的）：off / info（默认）/ debug
+      #   info  启动横幅 + 每次工具调用一行 + 鉴权失败/越权 + 异常请求
+      #   debug 再加 initialize/tools/list、全量访问日志、工具入参（脱敏）
+      MYLF_LOG_LEVEL: info
+      # 设 "1" 按 NDJSON 输出，方便接日志采集
+      # MYLF_LOG_JSON: "1"
+
     volumes:
       # ★ 用宿主目录（bind）：与现网部署一致，账本文件就在 /share/Container/mylife-finance-mcp/finance.db
       #   千万别改成命名卷 —— 容器重建后会挂到一个空的 /data，界面显示空账本（数据其实还在旧目录）
@@ -103,6 +110,14 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+    # 容器日志限额：docker 默认的 json-file 驱动**不轮转**，NAS 上跑几个月能把盘吃满。
+    # 10MB × 3 份 ≈ 最多 30MB，够翻最近的调用记录。
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
     networks:
       mylife_net:

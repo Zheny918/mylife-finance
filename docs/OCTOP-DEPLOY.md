@@ -5,11 +5,12 @@
 面向 **Docker 部署 + 家庭/团队多人**：两件套怎么装、连接器怎么填、用户怎么隔离、出问题怎么查。
 单机自用可以跳过容器，直接看 [§7](#7-单机自用stdio)。
 
-> **当前 v1.3.2**。三件套都在 `dist/`：`*.tar` / `*.tar.gz`（镜像）+ `mylife-finance-skill-*.zip`（技能）。
+> **当前 v1.3.3**。三件套都在 `dist/`：`*.tar` / `*.tar.gz`（镜像）+ `mylife-finance-skill-*.zip`（技能）。
 > 精简前的完整版文档存档在 [`docs/archive/OCTOP-DEPLOY-v1.2.2-original.md`](archive/OCTOP-DEPLOY-v1.2.2-original.md)。
 
 | 版本 | 变更 | 升级动作 |
 |---|---|---|
+| **1.3.3** | `docker logs` 从「启动完就一片安静」变成能看现场：每笔工具调用一行（工具名 / 成功与否 / 耗时 / 结果字节数 / 错误原因），鉴权失败与越权镜像到 stdout，敏感工具（删除、分类增改删合并、账号、建用户、批量导入）另写审计带 IP；启动横幅补版本 / 启动时间 / `/data` 可写；`MYLF_LOG_LEVEL=off\|info\|debug` 三档 + `MYLF_LOG_JSON`；三份 compose 补 `max-size 10m × 3`。附带修工作台**日期区间控件点一天就收起**（重绘把被点节点摘出文档，冒泡阶段的 `contains` 误判成点了外面），一次翻两个月。详见 §10.2 | 换镜像重建，`/data` 不动；`MYLF_LOG_LEVEL` 不设即默认 `info`，嫌吵设 `off`。**日志是新增的，不影响任何已有行为** |
 | **1.3.2** | 修「静默失败」三连：① `tx_update` 改时刻一直不生效（`inputSchema` 里漏了 `time`，MCP 客户端按 schema 传参 ⇒ 字段被剥掉，而 handler 早就在读它）；② 非法时刻/日期以前被静默忽略，`time:"25:99:99"` 会把原时刻写成 `NULL` 还回 `ok:true`——现在**报错且原值不变**；③ 未知字段以前「收下就忘、照样 `ok:true`」，现在**有已知字段命中就带 `ignoredFields`，一个都没命中直接报错**。同时统一 `00:00:00` = 未设时刻、`tags:""` 落 `NULL`，并新增 schema 漂移门禁 `scripts/test-tool-schema.mjs` | 换镜像重建，`/data` 不动；**老库启动自动跑一趟幂等归一**（历史 `time='00:00:00'` 或 `''` → `NULL`，`tags=''` → `NULL`），不删任何行 |
 | **1.3.1** | 语言两层：工作台右上角 ZH / EN 只改本浏览器（会话 Cookie）；**连接器地址带 `?lang=en`** 写进账号默认（`user_prefs` 表，换设备/重启容器都跟随）；越权 `?lang=` 被 403 挡住。另修 `serverInfo.version`（以前恒报 `1.0.0`）与 `test-api-import` 的失效身份头 | 换镜像重建，`/data` 不动；**老库启动自动建 `user_prefs` 表**，没设过语言的账号按 `Accept-Language` → `MYLF_LANG` → 中文兜底 |
 | 1.3.0 | 中英双语：界面 / 工具描述 / 错误消息 / 看板支持英文（`?lang=en`、Cookie、`Accept-Language`、`MYLF_LANG`）；分类加 `name_en`（137 个内置分类带英文名）；本文件与 README 出英文版 | 换镜像重建，`/data` 不动；老库启动自动加列并回填英文名 |
@@ -117,7 +118,7 @@ OCTOP_NETWORK=octop_default \
 curl -s http://127.0.0.1:3458/health                    # 3) 验证
 ```
 
-镜像标签与 `package.json` 一致（当前 `mylife-finance-mcp:1.3.2`），可用 `MYLF_IMAGE` 覆盖。`/health` 正常返回：
+镜像标签与 `package.json` 一致（当前 `mylife-finance-mcp:1.3.3`），可用 `MYLF_IMAGE` 覆盖。`/health` 正常返回：
 
 ```json
 {"ok":true,"transport":"streamable-http","toolCount":43,"dataDir":"/data","categories":137}
@@ -135,7 +136,7 @@ curl -s http://127.0.0.1:3458/health                    # 3) 验证
 | **`docker-compose.standalone.yml`** | **只要有镜像** | 不用 | 独立 bridge + 发布 3458 | QNAP / 群晖 / 任意 Linux |
 | 粘进 Octop 自己的 compose | Octop 同机 | 可选 | 自动同网络 | 想省事 |
 
-**QNAP Container Station**：① 先在「映像」里确认 `mylife-finance-mcp:1.3.2` 在列（名字来自 tar 里 `manifest.json` 的 `RepoTags`；显示 `<none>` 就 `docker tag <ID> mylife-finance-mcp:1.3.2`）；②「应用程序 → 创建 → Docker Compose」；③ 整段粘入 standalone，只改两处：`image:` 实际名字、`MYLF_HTTP_TOKEN:`（**端口对局域网开放就必须设**，Octop 连接器 Headers 填同一个值）；④ 部署后容器「运行中」；⑤ `curl -s http://<NAS_IP>:3458/health`。
+**QNAP Container Station**：① 先在「映像」里确认 `mylife-finance-mcp:1.3.3` 在列（名字来自 tar 里 `manifest.json` 的 `RepoTags`；显示 `<none>` 就 `docker tag <ID> mylife-finance-mcp:1.3.3`）；②「应用程序 → 创建 → Docker Compose」；③ 整段粘入 standalone，只改两处：`image:` 实际名字、`MYLF_HTTP_TOKEN:`（**端口对局域网开放就必须设**，Octop 连接器 Headers 填同一个值）；④ 部署后容器「运行中」；⑤ `curl -s http://<NAS_IP>:3458/health`。
 
 **SSH / 任意 Linux**：
 
@@ -248,10 +249,10 @@ Docker 部署时 `~/.octop` 在容器里：
 
 ```bash
 docker exec -it <octop容器> sh
-unzip -o mylife-finance-skill-1.3.2.zip -d /data/.octop/agents/main/skills/
+unzip -o mylife-finance-skill-1.3.3.zip -d /data/.octop/agents/main/skills/
 ```
 
-也可在控制台「技能包」页直接上传 `dist/mylife-finance-skill-1.3.2.zip`。落盘结构：`skills/mylife-finance/{SKILL.md,references/tools.md}`。
+也可在控制台「技能包」页直接上传 `dist/mylife-finance-skill-1.3.3.zip`。落盘结构：`skills/mylife-finance/{SKILL.md,references/tools.md}`。
 
 ---
 
@@ -472,6 +473,8 @@ docker exec mylife-finance-mcp node src/cli.js del alice --purge   # 连账本�
 
 查看：管理页底部「最近操作记录」（最近 50 条），或 `docker exec mylife-finance-mcp tail -n 20 /data/audit.log`。
 
+1.3.3 起这些事件**同时打一行到 `docker logs`**（`[mcp-http] audit ev=... `），不用进容器也能看到登录失败和越权；接口分工与档位见 §10.2。
+
 ### 6.10 防什么、不防什么
 
 - **防**：同网段陌生人（走内网别名或套 HTTPS 时）、内部人误改 URL 串账本、拿到别人连接器 URL 但没有 token 的人、离职后还想用旧 token 的人（停用即失效）。
@@ -513,6 +516,8 @@ docker exec mylife-finance-mcp node src/cli.js del alice --purge   # 连账本�
 | `MYLF_HTTP_TOKEN_USER` | `admin` | 旧令牌绑定的用户名（大小写敏感） |
 | `MYLF_HTTP_AUTO_TENANT` | `1` | `0` 关闭新用户自动开通租户 |
 | `MYLF_PUBLIC_BASE_URL` | 空 | 对外基址（如 `http://192.168.130.8:3458`）。设了 `dashboard_build` 才返回可点击 URL |
+| `MYLF_LOG_LEVEL` | `info` | stdout 日志档位：`off` / `info` / `debug`。见 §10.2 |
+| `MYLF_LOG_JSON` | 空 | 设 `1` 时按 NDJSON 输出，方便接日志采集 |
 | `MYLF_WB_PORT` / `MYLF_WB_USER` | `3457` / `default` | 仅本地 `workbench.js` 用，容器里不需要 |
 
 ---
@@ -595,6 +600,56 @@ docker exec <octop容器> sh -c 'wget -qO- http://mylife-finance-mcp.internal:34
 
 连接器 URL 改成 `http://mylife-finance-mcp.internal:3458/mcp/<用户名>`。若别名解析不到，退回用 MCP 在该网络上的 IP（也是私网 IP，能过校验器），缺点是容器重建后 IP 会变。`network connect` 是临时的，**治本见 §3.5**（同一份 compose，或固定网络名 + `external: true`）。
 
+### 10.2 日志：每笔工具调用都留一行（1.3.3 起）
+
+1.3.2 及以前，`docker logs` 只会在**启动时**打几行横幅，之后就一片安静 —— 模型说「我记了一笔」，日志里什么都没有，只能靠猜。1.3.3 起分两处看：
+
+| 看哪里 | 有什么 | 什么时候用 |
+|---|---|---|
+| `docker logs mylife-finance-mcp` | 启动横幅（版本/启动时间/数据目录是否可写）+ **每笔工具调用一行** + 鉴权失败/越权 + 异常的 HTTP 请求 | 现场排查：「连上了吗 / 报错了吗 / 慢不慢」 |
+| `/data/audit.log` | NDJSON，登录、改密、建号删号、越权 403、**敏感工具调用**（谁删的、谁合并的） | 事后追查：谁在什么时候从哪个 IP 动了什么 |
+
+档位由 `MYLF_LOG_LEVEL` 控制（默认 `info`）：
+
+| 档位 | 输出 |
+|---|---|
+| `off` | 只有启动横幅 |
+| `info`（默认） | 横幅 + 每次 `tools/call` 一行 + 审计事件 + 失败请求（4xx/5xx）+ 异常 |
+| `debug` | 再加 `initialize`/`tools/list`/`ping`、全量访问日志、工具入参（脱敏）、被忽略的字段 |
+
+`info` 档的实际样子（字段都是 `k=v`，直接 grep）：
+
+```
+[mcp-http] listening on http://0.0.0.0:3458
+[mcp-http] up v=1.3.3 pid=1 at=2026-12-05T04:00:14.747Z dataDir=/data writable=1 log=info
+[mcp-http] tool userId=alice name=tx_add ok=true ms=8 size=465
+[mcp-http] tool userId=alice name=tx_update ok=false ms=3 size=16 err="日期格式不对：2026/13/01"
+[mcp-http] audit ev=mcp.forbidden userId=alice ip=192.168.130.20 d.urlUser=bob d.path=/mcp/bob
+[mcp-http] audit ev=tool.call userId=alice ip=192.168.130.20 d.name=tx_delete d.ok=true d.ms=6
+[mcp-http] http userId=- status=401 ms=1 POST /mcp/alice
+```
+
+怎么读这几行：
+
+- **有 `tool ... ok=false`** ＝ 连上了，是工具报错，看 `err=` 那句话（多半是参数拼错或日期格式不对）。
+- **一条 `tool` 都没有，但 Octop 说调过了** ＝ 请求根本没到服务端（URL / token / network），去看 `http ... 401/403` 或 §10.1。
+- **`ms=` 很大**（几千）＝ 慢，不是通不通的问题。首次调用会慢一点（建租户 + 播种 137 个分类），之后应该都是个位数毫秒。
+- **`writable=0`** ＝ `/data` 不可写，表现为「能连、但一写就出错」，先修挂载权限。
+
+几点说明：
+
+- **不记账务数据**：默认只记工具名、耗时、结果字节数、错误原因；入参只在 `debug` 档出现，且键名命中 `pass|pwd|token|secret|cookie|authorization` 一律打码（与审计同一套规则）。
+- **敏感工具多一条审计**：`tx_delete`、`category_*(新增/改/删/合并/去重)`、`account_*`、`user_create`、`*_delete`、`import_from_mylife`。日常记账的 `tx_add` 刻意不写审计文件 —— 每分钟一条会把 1MB 的 `audit.log` 几个小时就滚掉一代，真出事时反而翻不到。
+- **日志限额**：三份 compose 都带了 `logging: max-size 10m / max-file 3`（最多约 30MB）。docker 默认的 `json-file` 驱动**不轮转**，不设上限长期跑会把 NAS 的盘吃满。
+- **接日志采集**：设 `MYLF_LOG_JSON=1`，输出改成 NDJSON（`{"t","level","tag",...}`）。
+
+```bash
+# 只看某一笔、某个人的调用
+docker logs mylife-finance-mcp | grep 'tag tool' | grep userId=alice
+# 谁删过东西（敏感工具都在审计里）
+docker exec mylife-finance-mcp grep tool.call /data/audit.log | tail -20
+```
+
 ---
 
 ## 11 已知边界（诚实说明）
@@ -639,7 +694,7 @@ curl -s -o /dev/null -w "%{http_code}\n" -X POST http://<主机IP>:3458/mcp/zhan
 | `url` 末段 | 决定看哪本账：同名=同一本，换名=新建空账 |
 | `headers` | 必须是**该用户自己的 token**；拿 A 的配 `zhang` 会 403 |
 | 保存后 | 还要在连接器列表**手动启用**，否则工具不加载 |
-| 技能层 | 另需把 `dist/mylife-finance-skill-1.3.2.zip` 解到该机 `~/.workbuddy/skills/mylife-finance/` |
+| 技能层 | 另需把 `dist/mylife-finance-skill-1.3.3.zip` 解到该机 `~/.workbuddy/skills/mylife-finance/` |
 
 客户端强制 URL 以 `/mcp` 结尾时用查询参数形式：`http://192.168.1.20:3458/mcp?user=zhang`（已实测等价）。
 
@@ -677,7 +732,7 @@ docker restart mylife-finance-mcp && curl -s http://127.0.0.1:3458/health
 ```bash
 node scripts/build-image-tar.mjs --gzip                  # → dist/*.tar + *.tar.gz
 node scripts/build-image-tar.mjs --registry https://docker.1ms.run   # 换源
-node scripts/build-image-tar.mjs --tag mylife-finance-mcp:1.3.2 --platform linux/amd64
+node scripts/build-image-tar.mjs --tag mylife-finance-mcp:1.3.3 --platform linux/amd64
 node scripts/build-image-tar.mjs --format oci            # containerd / podman 用
 ```
 
@@ -699,17 +754,17 @@ node scripts/build-image-tar.mjs --format oci            # containerd / podman �
 **A. 有 SSH 的 Linux / NAS（最稳）**
 
 ```bash
-scp dist/mylife-finance-mcp_1.3.2-linux-amd64.tar.gz user@server:/tmp/
-docker load -i /tmp/mylife-finance-mcp_1.3.2-linux-amd64.tar.gz   # 期望 Loaded image: mylife-finance-mcp:1.3.2
-docker image inspect mylife-finance-mcp:1.3.2 --format '{{.Os}}/{{.Architecture}} {{.Config.Entrypoint}}'
+scp dist/mylife-finance-mcp_1.3.3-linux-amd64.tar.gz user@server:/tmp/
+docker load -i /tmp/mylife-finance-mcp_1.3.3-linux-amd64.tar.gz   # 期望 Loaded image: mylife-finance-mcp:1.3.3
+docker image inspect mylife-finance-mcp:1.3.3 --format '{{.Os}}/{{.Architecture}} {{.Config.Entrypoint}}'
 # 期望 linux/amd64 [/usr/local/bin/docker-entrypoint.sh]
 docker run -d --name mylife-finance-mcp -p 3458:3458 -v mylife-finance-data:/data \
   -e MYLF_PUBLIC_BASE_URL=http://192.168.130.8:3458 \
-  --restart unless-stopped mylife-finance-mcp:1.3.2
+  --restart unless-stopped mylife-finance-mcp:1.3.3
 curl -s http://127.0.0.1:3458/health
 ```
 
-**B. QNAP Container Station**：① SSH 里 `uname -m` 确认架构（`x86_64` 用 amd64 包；`aarch64` 需 `--platform linux/arm64` 重新生成）；②「映像 → 导入」选 `.tar`/`.tar.gz`；③ 列表出现 `mylife-finance-mcp:1.3.2`；④ 新建容器：端口 3458→3458、挂载到 `/data`、命令与入口**留空**、勾选自动重启；⑤ `curl http://<NAS_IP>:3458/health`。
+**B. QNAP Container Station**：① SSH 里 `uname -m` 确认架构（`x86_64` 用 amd64 包；`aarch64` 需 `--platform linux/arm64` 重新生成）；②「映像 → 导入」选 `.tar`/`.tar.gz`；③ 列表出现 `mylife-finance-mcp:1.3.3`；④ 新建容器：端口 3458→3458、挂载到 `/data`、命令与入口**留空**、勾选自动重启；⑤ `curl http://<NAS_IP>:3458/health`。
 
 > Container Station 仍报格式问题，说明它这版只认 `.tar`：改用 SSH + `docker load -i`（需先在「控制台 → 网络和文件服务」开 SSH）。接 Octop：`http://<NAS_IP>:3458/mcp/<userId>`，其余同 §5。
 
@@ -733,6 +788,7 @@ curl -s http://127.0.0.1:3458/health
 - **目标机必须是 Linux 容器模式**：Windows 切到 Windows containers 会报 `cannot load linux image on windows`。
 - **镜像内容**：不含 `workbench.js`（只跑 MCP）、`scripts/`、`docs/`、`fixtures/`。
 - **不含签名 / SBOM**，内部使用范畴。
+- **已做的验证（1.3.3）**：① 脚本结构校验（应用层 28 文件 + 8 目录、5 层 `diff_id` 逐层匹配、入口 755、无 gzip 层）；② 独立复核脚本从归档解出应用层，与工作区源码 **逐文件 sha256 双向比对**（28 个全一致，含新增的 `src/logger.js`，工作区无遗漏）；③ 复核 19 项全过；④ 单测与门禁：工作台 DOM 91×2（中英）、前端脚本 20、schema 9、**日志 28**、MCP 契约 26、工作台接口 80、HTTP 面 36、分类 i18n 25、i18n 六门全绿；⑤ **审计镜像的变异验证**：去掉 `logger.audit(rec)` 后「敏感工具出现在 stdout」那条按期转红，还原后 sha256 与基线一致；⑥ `MYLF_LOG_LEVEL=off` 的实例跑了 36 个请求，输出**只有启动横幅**，证明 `off` 是真静音。
 - **已做的验证（1.3.2）**：① 脚本结构校验（应用层 27 文件 + 8 目录、5 层 `diff_id` 逐层匹配、入口 755、无 gzip 层）；② 独立复核脚本从归档解出应用层，与工作区 **27 个文件逐字节 sha256 一致**（19 项检查全过）—— 证明包里的就是测过的代码；③ 把应用层解到磁盘直接 `node server-http.js`（四个独立实例、各自全新库），跑 **258 项**测试全通过（`test-auth` 46 + `test-webapp-http` 36 + `test-accounts-v2` 42 + `e2e-octop-mcp` 28 + `test-workbench-v2` 80 + `test-mcp-tx-contract` 26），覆盖登录、越权 403、强制改密、删号与同名重建、审计、按用户看板、MCP 握手与 43 工具清单、余额调整三路径、明细分页、六维报表、**`tx_update` 三档时间优先级（`date` 带 T 改写时刻 / 不带 T 保留时刻 / 显式 `time` 优先）**、**非法 `time`、`2026-02-30` 报错且原值不变**、**`00:00:00` 与 `tags:""` 直读 SQLite 确认为 `NULL`**、**未知字段两档语义（只未知→报错，有命中→带 `ignoredFields`）**；④ `.tar.gz` 的 gzip 头与 ISIZE 校验；⑤ i18n 六道门禁（488 条界面词条 + 133 条错误词条全译、5 个模板英文渲染零残留中文、44 个工具描述跨语言结构一致、137 个种子分类英文名唯一、中英文档结构比对 14 项）；⑥ 新增静态门禁 `test-tool-schema.mjs`（9 项）：44 个工具的 `inputSchema` 与 handler 实际读的 `args.*` 双向比对，**本轮 4 处变异全部按预期转红后还原**（去掉 schema 的 `time`、回退时间优先级、去掉未知字段拦截、回退空值归一），证明这条门禁和新增断言不是摆设。**首次 `docker load` 请留意输出**，报错把原文发我。
 - **老库（1.2.1 及更早）升级的分类唯一索引**：库里已有同名不同父级分类时，启动只提示并跳过建索引（不崩、不影响使用），新增仍由应用层拦截；「分类管理 → 扫描重复」合并后重启即自动补上。该路径实机验证过（造 2 条历史重名 → 启动 → 拦截 → 合并 → 重启 → 索引生效）。
 
@@ -746,13 +802,16 @@ node scripts/verify-image-archive.mjs      # 默认查 dist/ 下当前版本的 
 
 ### 14.4 产物清单与校验值
 
-`dist/` 现保留 1.3.0 / 1.3.1 / 1.3.2 各三件，合计 **666 MB**（1.1.x 到 1.2.4 已清理）：
+`dist/` 现保留 1.3.0 / 1.3.1 / 1.3.2 / 1.3.3 各三件，合计 **889 MB**（1.1.x 到 1.2.4 已清理）：
 
 | 版本 | 产物 | 大小 | sha256 |
 |---|---|---|---|
-| **1.3.2** | `.tar` | 163.6 MB | `826a8324360b9e946916386e20266eb252e096ddf89f6ed2a5ba33eccd100463` |
-| **1.3.2** | `.tar.gz` | 58.5 MB | `3481d7d84087ebb36481e0d77257f19b9fd8ef2e8c2eeb568a11392713a9f340` |
-| **1.3.2** | 技能 zip | 8.8 KB | `041906f464e880058ba2a800b5494fceb7019c97b0e9e04e9c19d7fe91d3ff3f` |
+| **1.3.3** | `.tar` | 163.7 MB | `cd9c5f77165ec19d22bd315eb03604c95be8d97e5425cb013a9a52de47e63189` |
+| **1.3.3** | `.tar.gz` | 58.5 MB | `609d7bc0d307f1dd07c89b6c51e71e7bede7b09ccbfa5a2d50e0a87126866127` |
+| **1.3.3** | 技能 zip | 8.8 KB | `041906f464e880058ba2a800b5494fceb7019c97b0e9e04e9c19d7fe91d3ff3f` |
+| 1.3.2 | `.tar` | 163.6 MB | `826a8324360b9e946916386e20266eb252e096ddf89f6ed2a5ba33eccd100463` |
+| 1.3.2 | `.tar.gz` | 58.5 MB | `3481d7d84087ebb36481e0d77257f19b9fd8ef2e8c2eeb568a11392713a9f340` |
+| 1.3.2 | 技能 zip | 8.8 KB | `041906f464e880058ba2a800b5494fceb7019c97b0e9e04e9c19d7fe91d3ff3f` |
 | 1.3.1 | `.tar` | 163.6 MB | `9f6324eccfdb2b7d8c32c5af80aa3324a3768e128078b2fe5232beb3a52c79f9` |
 | 1.3.1 | `.tar.gz` | 58.5 MB | `58dc81f0db2fd92a21a79be9019faf4e6b7df00fb9f69e6bd57387fa0d113115` |
 | 1.3.1 | 技能 zip | 7.9 KB | `30af5abbcc0578766963fee9b5a9ee37b41748162e06b5d0dd21b7b745dc4e07` |

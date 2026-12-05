@@ -18,7 +18,7 @@ services:
       context: .
       dockerfile: Dockerfile
     # 标签与 package.json 版本保持一致；换标签可用 MYLF_IMAGE 覆盖
-    image: ${MYLF_IMAGE:-mylife-finance-mcp:1.3.2}
+    image: ${MYLF_IMAGE:-mylife-finance-mcp:1.3.3}
     container_name: mylife-finance-mcp
     restart: unless-stopped
     environment:
@@ -32,6 +32,12 @@ services:
       # MYLF_HTTP_TOKEN: "换成一个长随机串"
       # 设 0 关闭「新用户首次访问自动开通租户 + 播种默认分类」
       # MYLF_HTTP_AUTO_TENANT: "0"
+      # 日志档位（stdout，docker logs 看的）：off / info（默认）/ debug
+      #   info  启动横幅 + 每次工具调用一行 + 鉴权失败/越权 + 异常请求
+      #   debug 再加 initialize/tools/list、全量访问日志、工具入参（脱敏）
+      MYLF_LOG_LEVEL: info
+      # 设 1 按 NDJSON 输出，方便接日志采集
+      # MYLF_LOG_JSON: "1"
     volumes:
       - mylife-finance-data:/data
     networks:
@@ -58,6 +64,13 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+    # 容器日志限额：docker 默认的 json-file 驱动**不轮转**，不设上限会一直长到把 NAS 的盘吃满。
+    # 10MB × 3 份 ≈ 最多 30MB，够翻最近的调用记录。
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   mylife-finance-data:

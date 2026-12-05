@@ -4,7 +4,7 @@
 
 把 MyLifeOS 的记账能力抽成**独立可复用技能**：一套零依赖 MCP Server（stdio + Streamable HTTP）加一个零依赖的图形工作台。WorkBuddy 里对话记账、Octop / Docker 里多人共用，底层是同一份代码、同一个 SQLite 库。
 
-> 当前 **v1.3.2** · Node **≥ 22.13** · **零 npm 依赖** · 工具 **44 个**（HTTP 模式下 43 个，`user_create` 被移除）· **界面与工具描述支持中英双语**
+> 当前 **v1.3.3** · Node **≥ 22.13** · **零 npm 依赖** · 工具 **44 个**（HTTP 模式下 43 个，`user_create` 被移除）· **界面与工具描述支持中英双语**
 
 界面长什么样 → [§3.1 界面预览](#31-界面预览)（11 个页签全截图）
 
@@ -65,6 +65,8 @@ curl -s http://127.0.0.1:3458/health           # {"ok":true,...,"toolCount":43,"
 打开 `http://<主机>:3458/` 会跳 `/login`；首次启动自动建管理员，初始密码在 `/data/ADMIN-PASSWORD.txt`（登录后强制改密）。右上角「用户管理」建账号、发 token。
 
 只有镜像、没有源码（QNAP / 群晖 / 任意 Linux）用 `docker-compose.standalone.yml`。**网络互通、连接器 URL、权限模型、故障排查全部在 [docs/OCTOP-DEPLOY.md](docs/OCTOP-DEPLOY.md)**。
+
+想看「模型到底调了什么」，`docker logs mylife-finance-mcp` 从 1.3.3 起每笔工具调用一行（`ok` / `ms` / `err`），档位用 `MYLF_LOG_LEVEL=off|info|debug` 调，详见 [docs/OCTOP-DEPLOY.md §10.2](docs/OCTOP-DEPLOY.md)。
 
 ### 2.4 局域网里的第二个客户端
 
@@ -161,6 +163,7 @@ MCP 是**无状态 HTTP**，账本只有服务端一份 —— 多个客户端�
 node scripts/test-webapp-frontend.mjs
 node scripts/test-workbench-dom.mjs            # DOM_LANG=en 跑英文那一遍
 node scripts/test-tool-schema.mjs              # schema × handler 字段漂移门禁（静态）
+node scripts/test-log-format.mjs               # 日志三档 / 打码 / 敏感工具审计（进程内起服务，不开端口可改 LOGTEST_PORT）
 MYLF_DATA_DIR=<临时目录> node scripts/test-importers.mjs
 MYLF_DATA_DIR=<临时目录> node scripts/test-i18n-category.mjs
 
@@ -190,10 +193,11 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_DATA_DIR=<同一个全新目录> node scr
 | `test-workbench-v2.mjs` | 80 | 卡号/备注、余额调整三条路径、时分秒、按年/分类/关键词查询、**分页（page/pageSize/total/pages/sum 九条）**、六维报表聚合、分类同名校验 11 条，加**时间与标签语义 11 条**（`date` 带 T 改写时刻、不带 T 保留时刻、显式 `time` 优先、非法 `time`/不存在日期报 400、`00:00:00` 归一、`tags` 可清空） |
 | `test-mcp-tx-contract.mjs` | 26 | MCP 侧 `tx_add` / `tx_update` 契约：`inputSchema` 必须声明 `time`/`accountType`/`toAccountType`、三档时间优先级、非法值报错且原值不变、**直读 SQLite 断言 `time`/`tags` 物理列为 `NULL`**、未知字段「只未知→报错 / 有命中→带 `ignoredFields`」两档。需要 `SMOKE_DATA_DIR` 才能直读库表 |
 | `test-tool-schema.mjs` | 9 | 静态门禁：44 个工具的 `inputSchema.properties` 与 handler 实际读的 `args.*` 双向比对（含 helper 传递）。handler 认、schema 没声明的字段会被 MCP 客户端剥掉 → 功能静默失效，1.3.2 的 `tx_update` 缺 `time` 就属于这类 |
-| `test-workbench-dom.mjs` | 78 | 不需要浏览器：桩 DOM + 假 fetch/Chart，在 `vm` 里真跑模板脚本；首页 3 张图、混合图类型、11 页签、日期区间控件、**分页条与两行合计**、**报表默认今年**、**报表十张图（四维度各拆收入/支出、按 id 认领取数口径）**、**分类默认折叠与展开**；`DOM_LANG=en` 再跑一遍英文 |
+| `test-workbench-dom.mjs` | 91 | 不需要浏览器：桩 DOM + 假 fetch/Chart，在 `vm` 里真跑模板脚本；首页 3 张图、混合图类型、11 页签、**日期区间控件（点一天不收起、能点第二下、确定才生效、一次翻两个月、空白格不响应）**、**分页条与两行合计**、**报表默认今年**、**报表十张图（四维度各拆收入/支出、按 id 认领取数口径）**、**分类默认折叠与展开**；`DOM_LANG=en` 再跑一遍英文 |
 | `test-i18n-category.mjs` | 25 | 内置分类英文名齐全且唯一；用英文名记账（`Dining Out`）落到既有中文分类而不是新建；`一级/二级` 路径；老库自动回填；`nameEn` 的增/改/清空 |
 | `test-api-import.mjs` | 31 | 导入 API 端到端：别名识别、重复导入、CSV、各类 400，以及**伪造 `x-user-id` 无效**（1.1.1 起身份只由服务端决定）。**不幂等**，需全新 `MYLF_DATA_DIR` |
 | `test-importers.mjs` | 64 | 六类导入映射：多格式日期、千分位、分类路径、幂等、同名归一、用户隔离 |
+| `test-log-format.mjs` | 28 | 日志三档：`off` 真静音、`info` 只记「工具名/耗时/大小/错误原因」不记数据、`debug` 才带脱敏入参；启动横幅带版本与 `/data` 可写；401 与敏感工具（`tx_delete` 等）一定会留痕、成功的普通请求与 `/health` 探针不刷屏；`token`/`password` 一律 `***`；`MYLF_LOG_JSON=1` 输出可解析 NDJSON。进程内起两个实例（info / debug），不需要 Docker |
 | `test-webapp-frontend.mjs` | 20 | 从模板里抠出 `api()` 在 `vm` 里跑；另含「`headers` 未初始化」静态扫描（1.1.4 那个写入全挂的 bug 就是它守住的） |
 | `make-test-xlsx.mjs` | 20 | 自建 xlsx 后回读：共享字符串、日期序列号、inlineStr、XML 转义、CSV 引号 |
 
@@ -244,32 +248,33 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_DATA_DIR=<同一个全新目录> node scr
 
 ### 9.1 产物（`dist/`）
 
-现保留 **1.3.0 / 1.3.1 / 1.3.2** 各三件，共 666 MB（1.1.x 到 1.2.4 已清理）：
+现保留 **1.3.0 / 1.3.1 / 1.3.2 / 1.3.3** 各三件，共 889 MB（1.1.x 到 1.2.4 已清理）：
 
 | 版本 | tar（未压缩） | tar.gz | 技能 zip |
 |---|---|---|---|
-| 1.3.2（**当前，推荐**） | 163.6 MB | 58.5 MB | 8.8 KB |
+| 1.3.3（**当前，推荐**） | 163.7 MB | 58.5 MB | 8.8 KB |
+| 1.3.2 | 163.6 MB | 58.5 MB | 8.8 KB |
 | 1.3.1 | 163.6 MB | 58.5 MB | 7.9 KB |
 | 1.3.0 | 163.6 MB | 58.5 MB | 7.9 KB |
 
-1.3.2 的 sha256（搬运后 `sha256sum` 复核）：
+1.3.3 的 sha256（搬运后 `sha256sum` 复核）：
 
 | 产物 | sha256 |
 |---|---|
-| `.tar` | `826a8324360b9e946916386e20266eb252e096ddf89f6ed2a5ba33eccd100463` |
-| `.tar.gz` | `3481d7d84087ebb36481e0d77257f19b9fd8ef2e8c2eeb568a11392713a9f340` |
+| `.tar` | `cd9c5f77165ec19d22bd315eb03604c95be8d97e5425cb013a9a52de47e63189` |
+| `.tar.gz` | `609d7bc0d307f1dd07c89b6c51e71e7bede7b09ccbfa5a2d50e0a87126866127` |
 | 技能 zip | `041906f464e880058ba2a800b5494fceb7019c97b0e9e04e9c19d7fe91d3ff3f` |
 
-> 1.3.2 的技能 zip **不再与上一版逐字节相同**：`SKILL.md` 与 `references/tools.md` 都补了「时间三档优先级」「`00:00:00` = 未设时刻」「未知字段两档处理」三节。镜像 tar 也变了（`src/tools.js`、`src/db.js`、两个入口与工作台模板都动了；应用层仍是 27 个文件）。
+> 1.3.3 的技能 zip 与 1.3.2 **逐字节相同**（`SKILL.md` 与 `references/tools.md` 这一版没动：日志是运维侧能力，不属于模型要学的调用规则）。镜像 tar 变了：新增 `src/logger.js`、两个入口与工作台模板都动了，应用层 27 → 28 个文件。
 
 ```bash
 node scripts/build-image-tar.mjs --gzip      # 无 Docker 也能出镜像文件 → dist/
 node scripts/verify-image-archive.mjs         # 结构 + 与工作区源码逐字节比对
 node scripts/pack-octop-skill.mjs             # 技能 zip → dist/
-docker load -i mylife-finance-mcp_1.3.2-linux-amd64.tar.gz
+docker load -i mylife-finance-mcp_1.3.3-linux-amd64.tar.gz
 ```
 
-对应 GitHub Release：[v1.3.2](https://github.com/Zheny918/mylife-finance/releases/tag/v1.3.2)（沿用 1.2.4 起的做法：只发版本说明与校验值，镜像 tar 体积超限不入库，产物从打包机 `dist/` 取）。
+对应 GitHub Release：[v1.3.3](https://github.com/Zheny918/mylife-finance/releases/tag/v1.3.3)（沿用 1.2.4 起的做法：只发版本说明与校验值，镜像 tar 体积超限不入库，产物从打包机 `dist/` 取）。
 
 1.3.0 / 1.3.1 的 sha256、归档格式差异、QNAP 导入步骤见 [docs/OCTOP-DEPLOY.md §14](docs/OCTOP-DEPLOY.md)（1.1.x ~ 1.2.4 的产物已删，校验值仍留在那张表里备查）。
 
@@ -277,6 +282,7 @@ docker load -i mylife-finance-mcp_1.3.2-linux-amd64.tar.gz
 
 | 版本 | 一句话 |
 |---|---|
+| **1.3.3** | 让 `docker logs` 说人话：以前启动完就一片安静，模型说「记了一笔」也查不到。现在每笔工具调用一行（工具名 / 成功与否 / 耗时 / 结果字节数 / 错误原因），鉴权失败与越权自动镜像到 stdout，敏感工具（删除、分类合并、账号与用户管理、批量导入）另写一条审计带 IP；启动横幅补版本、启动时间、`/data` 是否可写；`MYLF_LOG_LEVEL=off\|info\|debug` 三档 + `MYLF_LOG_JSON` 接采集；三份 compose 补 `max-size 10m × 3`（docker 默认不轮转，长期跑会把盘吃满）。附带：日期区间控件「点一天面板就消失」修复（重绘把被点节点摘出文档，冒泡阶段 `contains` 误判成点了外面）、一次翻两个月、区间内改细底带 |
 | **1.3.2** | 修三处「静默失败」：`tx_update` 改时刻一直不生效（`inputSchema` 漏了 `time`，客户端按 schema 传参 ⇒ 字段被剥掉，handler 却早就在读）；非法 `time`/日期以前被静默忽略、`time:"25:99:99"` 还会把原时刻写成 `NULL` 再回 `ok:true`；未知字段以前「收下就忘、照样成功」。现在：`date`/`time`/保留原值三档优先级、非法值报错且原值不变、未知字段有命中带 `ignoredFields`、一个没命中就报错。同时统一 `00:00:00` = 未设时刻、`tags:""` 落 `NULL`，并加 `test-tool-schema.mjs` 挡 schema 漂移 |
 | 1.3.1 | 语言分两层：工作台右上角 **ZH / EN** 按钮只改本浏览器（会话 Cookie），**把 `?lang=en` 写在 MCP 连接器地址上**则写进账号默认（`user_prefs` 表，换设备/重启容器都跟着走）；顺手修 `serverInfo.version` 读 `package.json`（以前发到 1.3.0 仍报 `1.0.0`）与 `test-api-import` 还在发早已失效的 `x-user-id`；中英截图各 11 张 |
 | 1.3.0 | 中英双语：界面 / MCP 工具描述 / 错误消息 / 看板全部支持英文（`?lang=en`、Cookie、`Accept-Language`、`MYLF_LANG`）；分类新增 `name_en`（137 个内置分类带英文名，`Dining Out` 直接认成「外出美食」）；文档出英文版 `README.en.md`、`docs/OCTOP-DEPLOY.en.md`。**数据与工具名零变化**，中文环境升级无感 |

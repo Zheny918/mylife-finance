@@ -4,7 +4,7 @@
 
 The bookkeeping engine of MyLifeOS, extracted into a **standalone reusable skill**: one zero-dependency MCP server (stdio + Streamable HTTP) plus a zero-dependency web workbench. Chat-driven bookkeeping inside WorkBuddy and multi-user sharing in Octop / Docker all run the same code against the same SQLite database.
 
-> Current **v1.3.2** · Node **≥ 22.13** · **zero npm dependencies** · **44 tools** (43 under HTTP mode, `user_create` removed) · **UI and tool metadata in Chinese and English**
+> Current **v1.3.3** · Node **≥ 22.13** · **zero npm dependencies** · **44 tools** (43 under HTTP mode, `user_create` removed) · **UI and tool metadata in Chinese and English**
 
 What the UI looks like → [§3.1 Screenshots](#31-screenshots) (all eleven tabs)
 
@@ -65,6 +65,8 @@ curl -s http://127.0.0.1:3458/health           # {"ok":true,...,"toolCount":43,"
 Opening `http://<host>:3458/` redirects to `/login`. The first start creates the admin account and writes the initial password to `/data/ADMIN-PASSWORD.txt` (changing it is enforced after login). "Users" in the top-right corner creates accounts and issues tokens.
 
 If you have the image but no source (QNAP / Synology / any Linux), use `docker-compose.standalone.yml`. **Networking, connector URLs, the permission model and troubleshooting all live in [docs/OCTOP-DEPLOY.en.md](docs/OCTOP-DEPLOY.en.md).**
+
+To see what the model actually called, `docker logs mylife-finance-mcp` prints one line per tool call since 1.3.3 (`ok` / `ms` / `err`). Tune it with `MYLF_LOG_LEVEL=off|info|debug`; see [docs/OCTOP-DEPLOY.en.md §10.2](docs/OCTOP-DEPLOY.en.md).
 
 ### 2.4 A second client on the LAN
 
@@ -161,6 +163,7 @@ Every tool accepts an optional `userId` (default `default`); **in HTTP mode the 
 node scripts/test-webapp-frontend.mjs
 node scripts/test-workbench-dom.mjs            # DOM_LANG=en runs the English path
 node scripts/test-tool-schema.mjs              # schema x handler field-drift gate (static)
+node scripts/test-log-format.mjs               # log levels / masking / sensitive-tool audit (starts servers in-process; override LOGTEST_PORT)
 MYLF_DATA_DIR=<temp dir> node scripts/test-importers.mjs
 MYLF_DATA_DIR=<temp dir> node scripts/test-i18n-category.mjs
 
@@ -190,10 +193,11 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_DATA_DIR=<the same fresh dir> node script
 | `test-workbench-v2.mjs` | 80 | card number / note, the three balance-adjustment paths, time of day, queries by year / category / keyword, **pagination (nine assertions on page/pageSize/total/pages/sum)**, six-dimension report aggregates, eleven category-name assertions, plus **eleven time-and-tag semantics assertions** (`date` with a time of day rewrites it, `date` alone keeps it, an explicit `time` wins, invalid `time`/impossible date return 400, `00:00:00` normalised, `tags` can be cleared) |
 | `test-mcp-tx-contract.mjs` | 26 | MCP-side `tx_add` / `tx_update` contract: `inputSchema` must declare `time`/`accountType`/`toAccountType`, the three-tier time precedence, invalid values erroring out while the original value survives, **reading SQLite directly to assert `time`/`tags` are physically `NULL`**, and both unknown-field behaviours (unknown-only → error, something matched → `ignoredFields`). Requires `SMOKE_DATA_DIR` |
 | `test-tool-schema.mjs` | 9 | static gate: each of the 44 tools' `inputSchema.properties` compared both ways against the `args.*` its handler actually reads (helper calls included). A field the handler reads but the schema omits gets stripped by MCP clients → the feature silently dies; 1.3.2's missing `tx_update.time` was exactly this |
-| `test-workbench-dom.mjs` | 78 | no browser needed: stub DOM plus fake fetch/Chart, the template script really runs inside `vm`; 3 charts on Home, mixed chart types, 11 tabs, the date-range control, **pagination and two-row totals**, **reports default to this year**, **ten report charts (each dimension split into income/expense, measure asserted by id)**, **collapsed-by-default categories**, English run with `DOM_LANG=en` |
+| `test-workbench-dom.mjs` | 91 | no browser needed: stub DOM plus fake fetch/Chart, the template script really runs inside `vm`; 3 charts on Home, mixed chart types, 11 tabs, **the date-range control (picking a day does not close the panel, a second day works, only "OK" commits, two months per page, blank cells ignore the mouse)**, **pagination and two-row totals**, **reports default to this year**, **ten report charts (each dimension split into income/expense, measure asserted by id)**, **collapsed-by-default categories**, English run with `DOM_LANG=en` |
 | `test-i18n-category.mjs` | 25 | every built-in category has a unique `name_en`; recording with an English name (`Dining Out`) lands on the existing Chinese category instead of creating a duplicate; `parent/child` paths; old databases backfilled; add/update/clear of `nameEn` |
 | `test-api-import.mjs` | 31 | import API end to end: alias detection, duplicate imports, CSV, the various 400s, and **a forged `x-user-id` has no effect** (identity is decided by the server since 1.1.1). **Not idempotent** — needs a fresh `MYLF_DATA_DIR` |
 | `test-importers.mjs` | 64 | six import mappings: multiple date formats, thousands separators, category paths, idempotency, same-name folding, user isolation |
+| `test-log-format.mjs` | 28 | the three log levels: `off` is genuinely silent, `info` records only "tool name / duration / size / error reason" and never data, `debug` adds masked arguments; the banner carries the version and whether `/data` is writable; 401s and sensitive tools (`tx_delete` and friends) always leave a trace while successful ordinary requests and the `/health` probe stay out of `info`; `token`/`password` are always `***`; `MYLF_LOG_JSON=1` emits parseable NDJSON. It starts two in-process instances (info / debug), no Docker needed |
 | `test-webapp-frontend.mjs` | 20 | extracts `api()` from the template and runs it in `vm`; also a static scan for "headers used before initialisation" (the bug that broke every write in 1.1.4) |
 | `make-test-xlsx.mjs` | 20 | writes xlsx files and reads them back: shared strings, date serials, inlineStr, XML escaping, CSV quoting |
 
@@ -244,32 +248,33 @@ Resolution order: **`?lang=` → cookie → account default → `Accept-Language
 
 ### 9.1 Artefacts (`dist/`)
 
-Three versions are retained — **1.3.0 / 1.3.1 / 1.3.2**, three files each, 666 MB in total (everything from 1.1.x up to 1.2.4 has been cleaned up):
+Four versions are retained — **1.3.0 / 1.3.1 / 1.3.2 / 1.3.3**, three files each, 889 MB in total (everything from 1.1.x up to 1.2.4 has been cleaned up):
 
 | Version | tar (uncompressed) | tar.gz | Skill zip |
 |---|---|---|---|
-| 1.3.2 (**current, recommended**) | 163.6 MB | 58.5 MB | 8.8 KB |
+| 1.3.3 (**current, recommended**) | 163.7 MB | 58.5 MB | 8.8 KB |
+| 1.3.2 | 163.6 MB | 58.5 MB | 8.8 KB |
 | 1.3.1 | 163.6 MB | 58.5 MB | 7.9 KB |
 | 1.3.0 | 163.6 MB | 58.5 MB | 7.9 KB |
 
-sha256 of 1.3.2 (re-checked with `sha256sum` after copying):
+sha256 of 1.3.3 (re-checked with `sha256sum` after copying):
 
 | Artefact | sha256 |
 |---|---|
-| `.tar` | `826a8324360b9e946916386e20266eb252e096ddf89f6ed2a5ba33eccd100463` |
-| `.tar.gz` | `3481d7d84087ebb36481e0d77257f19b9fd8ef2e8c2eeb568a11392713a9f340` |
+| `.tar` | `cd9c5f77165ec19d22bd315eb03604c95be8d97e5425cb013a9a52de47e63189` |
+| `.tar.gz` | `609d7bc0d307f1dd07c89b6c51e71e7bede7b09ccbfa5a2d50e0a87126866127` |
 | Skill zip | `041906f464e880058ba2a800b5494fceb7019c97b0e9e04e9c19d7fe91d3ff3f` |
 
-> The 1.3.2 skill zip is **no longer byte-for-byte identical** to the previous one: `SKILL.md` and `references/tools.md` each gained three sections — the three-tier time precedence, `00:00:00` meaning "no time of day", and the two-tier unknown-field handling. The image tar changed too (`src/tools.js`, `src/db.js`, both entry points and the workbench template moved; the app layer is still 27 files).
+> The 1.3.3 skill zip is **byte-for-byte identical** to 1.3.2 (`SKILL.md` and `references/tools.md` did not change: logging is an operations feature, not a calling rule the model has to learn). The image tar did change — `src/logger.js` is new and both entry points plus the workbench template moved, so the app layer went from 27 to 28 files.
 
 ```bash
 node scripts/build-image-tar.mjs --gzip      # produce the image file without Docker → dist/
 node scripts/verify-image-archive.mjs         # structure + byte-for-byte compare against the working tree
 node scripts/pack-octop-skill.mjs             # skill zip → dist/
-docker load -i mylife-finance-mcp_1.3.2-linux-amd64.tar.gz
+docker load -i mylife-finance-mcp_1.3.3-linux-amd64.tar.gz
 ```
 
-GitHub Release: [v1.3.2](https://github.com/Zheny918/mylife-finance/releases/tag/v1.3.2) (following the 1.2.4 convention: release notes and checksums only — the image tar exceeds the repo file limit and is never committed; grab the artifacts from `dist/` on the build machine).
+GitHub Release: [v1.3.3](https://github.com/Zheny918/mylife-finance/releases/tag/v1.3.3) (following the 1.2.4 convention: release notes and checksums only — the image tar exceeds the repo file limit and is never committed; grab the artifacts from `dist/` on the build machine).
 
 sha256 for 1.3.0 / 1.3.1, the differences between the archive formats, and the QNAP import steps are in [docs/OCTOP-DEPLOY.en.md §14](docs/OCTOP-DEPLOY.en.md) (the 1.1.x ~ 1.2.4 artifacts are gone, but their checksums are still listed there for reference).
 
@@ -277,6 +282,7 @@ sha256 for 1.3.0 / 1.3.1, the differences between the archive formats, and the Q
 
 | Version | In one line |
 |---|---|
+| **1.3.3** | Makes `docker logs` talk: previously it went silent right after startup, so a model saying "I recorded it" left no trace. Now one line per tool call (name / ok / duration / result bytes / error reason), auth failures and privilege violations mirrored to stdout, and sensitive tools (deletes, category merges, account/user management, bulk import) additionally written to the audit log with the client IP. The startup banner gained version, start time and whether `/data` is writable. `MYLF_LOG_LEVEL=off\|info\|debug` plus `MYLF_LOG_JSON` for log shipping; all three compose files gained `max-size 10m × 3` (Docker's default does not rotate and will eventually fill the disk). Also fixes the date-range picker closing when you click a day (the repaint detaches the clicked node, so the bubbling `contains` check treats it as an outside click), pages two months at a time, and uses a thin band for the in-range days |
 | **1.3.2** | Fixes three silent failures: editing a transaction's time never took effect (`tx_update`'s `inputSchema` was missing `time`, so schema-driven clients stripped it, while the handler had always read it); invalid `time`/dates were ignored silently and `time:"25:99:99"` would overwrite the existing time with `NULL` and still return `ok:true`; unknown fields were swallowed with a cheerful success. Now: three-tier precedence (`time` > time of day inside `date` > keep the existing value), invalid values error out and keep the original, unknown fields yield `ignoredFields` when something matched and a hard error when nothing did. Also unifies `00:00:00` = no time of day and `tags:""` → `NULL`, and adds `test-tool-schema.mjs` to stop schema drift |
 | 1.3.1 | Language now has two layers: the **ZH / EN** button in the top-right of the workbench changes this browser only (session cookie), while **putting `?lang=en` on the MCP connector URL** writes it into the account default (`user_prefs`, so it follows you to another device and survives a container restart). Also fixed `serverInfo.version` to read `package.json` (it still reported `1.0.0` in 1.3.0) and `test-api-import` still sending the long-dead `x-user-id`; eleven screenshots in each language |
 | 1.3.0 | Chinese and English: the workbench UI, MCP tool descriptions, error messages and the generated dashboard can all be served in English (`?lang=en`, cookie, `Accept-Language`, `MYLF_LANG`); categories gained `name_en` (137 built-in English names, `Dining Out` resolves to `外出美食`); docs now ship as `README.en.md` and `docs/OCTOP-DEPLOY.en.md`. **Data and tool names are unchanged**, so a Chinese deployment upgrades invisibly |
