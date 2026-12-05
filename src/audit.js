@@ -14,6 +14,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { DATA_DIR } = require('./db');
+const logger = require('./logger');
 
 const AUDIT_FILE = path.join(DATA_DIR, 'audit.log');
 const MAX_BYTES = 1024 * 1024;
@@ -96,6 +97,10 @@ function log(event, o) {
   } catch {
     /* 审计失败不影响主流程 */
   }
+  // 同时打一行到 stdout：容器里 `docker logs` 才是运维第一眼看的地方，
+  // 只写文件等于「登录被爆破、越权被拦」这些事没人看得见。
+  // 镜像本身尽力而为，logger 内部已做级别判断与脱敏。
+  logger.audit(rec);
   return rec;
 }
 
@@ -134,4 +139,4 @@ function clear() {
   return true;
 }
 
-module.exports = { log, tail, clear, clientIp, AUDIT_FILE };
+module.exports = { log, tail, clear, clientIp, scrub, AUDIT_FILE };

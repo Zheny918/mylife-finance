@@ -31,8 +31,11 @@
  *   MYLF_DATA_DIR          数据目录，默认 ~/.mylife-finance
  *   MYLF_PUBLIC_BASE_URL   可选。对外基址（如 http://192.168.130.8:3458），用于把看板路径
  *                          拼成可点击的 URL 返回给模型；不设则只返回相对路径
+ *   MYLF_LOG_LEVEL         stdout 日志档位：off / info（默认）/ debug，见 src/logger.js
+ *   MYLF_LOG_JSON          设为 1 时按 NDJSON 输出（方便接日志采集）
  */
 const http = require('node:http');
+const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { version: SERVER_VERSION } = require('./src/version');
 const tools = require('./src/tools');
@@ -40,6 +43,7 @@ const i18n = require('./src/i18n');
 const prefs = require('./src/prefs');
 const accounts = require('./src/accounts');
 const audit = require('./src/audit');
+const logger = require('./src/logger');
 const usage = require('./src/usage');
 const { handleWeb } = require('./src/webapp');
 const { db, DATA_DIR, uid, seedCategoriesIfEmpty } = require('./src/db');
@@ -59,6 +63,25 @@ const USER_ID_RE = /^[A-Za-z0-9._\u4e00-\u9fa5_-]{1,64}$/;
  */
 const DENIED_TOOLS = new Set(['user_create']);
 
+/*
+ * 破坏性/越权敏感的工具：每次调用额外写一条审计（tool.call），事后能查「谁删的、谁合并的」。
+ * 刻意只收这一类，不记全部 43 个 —— 天天记账的 tx_add 每分钟一条会把 1MB 的 audit.log
+ * 几个小时就滚掉一代，真出事时反而翻不到。
+ * 判定用白名单而不是 /delete|merge/ 正则：新工具加进来时，必须有人主动决定要不要留痕。
+ */
+const SENSITIVE_TOOLS = new Set([
+  'tx_delete',
+  'category_add', 'category_update', 'category_delete', 'category_merge', 'category_dedupe',
+  'account_add', 'account_update', 'account_delete',
+  'user_create',
+  'budget_delete',
+  'receivable_delete',
+  'member_delete',
+  'merchant_delete',
+  'project_delete',
+  'import_from_mylife',
+]);
+
 const TOOL_MAP = tools.map;
 
 /** 本次 tools/list 的清单：description 按请求语言渲染，结构（name/schema）与语言无关 */
@@ -71,10 +94,47 @@ function toolDefsFor(lang) {
 
 let sessionSeq = 0;
 
+/**
+ * 一次 tools/call 的现场日志。
+ *
+ * info 档只写：工具名、成功与否、耗时、结果字节数、错误原因 —— 这三样正好回答
+ *   「Octop 到底连上了吗 / 报错了没 / 是不是慢到超时」，且不含任何账务数据。
+ * debug 档再加脱敏后的入参（`args=` 那段），够复现一次奇怪的调用。
+ * 敏感工具另外落一条审计（tool.call），stdout 那边会跟着镜像出来。
+ */
+function logToolCall(req, userId, name, started, resp, args) {
+  const ms = Date.now() - started;
+  const isErr = !!(resp && (resp.error || (resp.result && resp.result.isError)));
+  const content = (resp && resp.result && resp.result.content) || [];
+  const body = content[0] && typeof content[0].text === 'string' ? content[0].text : '';
+  const rawErr = resp && resp.error ? resp.error.message : String(body).replace(/^Error:\s*/, '');
+  const err = isErr ? String(rawErr || '').slice(0, 120) : undefined;
+
+  const fields = { userId, name, ok: !isErr, ms, size: body ? Buffer.byteLength(body) : 0 };
+  if (err) fields.err = err;
+  logger.info('tool', fields);
+
+  if (logger.enabled('debug')) {
+    // 入参只在 debug 档出现，且复用 audit 的打码规则（pass/token/secret 一律 ***）
+    const safe = audit.scrub(args);
+    logger.debug('tool', { userId, name }, 'args=' + (safe ? JSON.stringify(safe) : '{}'));
+  }
+
+  // 敏感工具留痕：审计里带 IP，出事能对上「谁从哪台机器删的」
+  if (SENSITIVE_TOOLS.has(name)) {
+    audit.log('tool.call', {
+      req,
+      userId,
+      detail: { name, ok: !isErr, ms, size: body ? Buffer.byteLength(body) : 0, err },
+    });
+  }
+  return { isErr, err };
+}
+
 /* ---------------- JSON-RPC ---------------- */
 
 // 返回 response 对象；notification 返回 null
-function rpcHandle(msg, userId, lang) {
+function rpcHandle(msg, userId, lang, req) {
   if (!msg || typeof msg !== 'object') return rpcError(null, -32600, i18n.t('无效请求', null, lang));
 
   // 客户端发来的 response 或 notification（无 id）—— 不产生响应
@@ -88,6 +148,7 @@ function rpcHandle(msg, userId, lang) {
     switch (msg.method) {
       case 'initialize': {
         const pv = (msg.params && msg.params.protocolVersion) || '2025-03-26';
+        logger.debug('rpc', { userId, v: SERVER_VERSION }, `method=initialize pv=${pv}`);
         return {
           jsonrpc: '2.0',
           id,
@@ -100,21 +161,30 @@ function rpcHandle(msg, userId, lang) {
       }
 
       case 'ping':
+        logger.debug('rpc', { userId }, 'method=ping');
         return { jsonrpc: '2.0', id, result: {} };
 
       case 'tools/list':
+        logger.debug('rpc', { userId, count: toolDefsFor(lang).length }, 'method=tools/list');
         return { jsonrpc: '2.0', id, result: { tools: toolDefsFor(lang) } };
 
       case 'tools/call': {
         const params = msg.params || {};
         const name = params.name;
         const def = TOOL_MAP[name];
+        const started = Date.now();
+        // 所有出口都过一遍 logToolCall：连「未知工具」「字段拼错」也要留一行，
+        // 否则客户端说「调了但没反应」时，服务端日志又是空白
+        const done = (resp) => {
+          logToolCall(req, userId, name, started, resp, params.arguments || {});
+          return resp;
+        };
 
         if (!def) {
-          return rpcToolError(id, i18n.t('未知工具 {name}', { name }, lang));
+          return done(rpcToolError(id, i18n.t('未知工具 {name}', { name }, lang)));
         }
         if (DENIED_TOOLS.has(name)) {
-          return rpcToolError(id, i18n.t('工具 {name} 在共享实例中不可用；用户维度由部署者通过 MCP URL 决定。', { name }, lang));
+          return done(rpcToolError(id, i18n.t('工具 {name} 在共享实例中不可用；用户维度由部署者通过 MCP URL 决定。', { name }, lang)));
         }
 
         const callArgs = { ...(params.arguments || {}) };
@@ -122,7 +192,7 @@ function rpcHandle(msg, userId, lang) {
         // 关键：无条件覆盖，杜绝模型传错或故意越权
         if (name === 'user_list') {
           const row = db.prepare('SELECT id, name FROM users WHERE name = ?').get(userId);
-          return {
+          return done({
             jsonrpc: '2.0',
             id,
             result: {
@@ -133,7 +203,7 @@ function rpcHandle(msg, userId, lang) {
                 },
               ],
             },
-          };
+          });
         }
         callArgs.userId = userId;
 
@@ -149,8 +219,9 @@ function rpcHandle(msg, userId, lang) {
          */
         const guard = tools.scanUnknownArgs(def, params.arguments || {});
         if (guard.reject) {
-          return rpcToolError(id, i18n.t('不支持的字段：{fields}', { fields: guard.unknown.join('、') }, lang));
+          return done(rpcToolError(id, i18n.t('不支持的字段：{fields}', { fields: guard.unknown.join('、') }, lang)));
         }
+        if (guard.unknown.length) logger.debug('tool', { userId, name }, 'ignored=' + guard.unknown.join('|'));
 
         try {
           // withLang：handler 是同步的，作用域内所有 i18n.t() 都用本次请求语言
@@ -159,13 +230,13 @@ function rpcHandle(msg, userId, lang) {
             guard.unknown.length && result && typeof result === 'object' && !Array.isArray(result)
               ? Object.assign({}, result, { ignoredFields: guard.unknown })
               : result;
-          return {
+          return done({
             jsonrpc: '2.0',
             id,
             result: { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] },
-          };
+          });
         } catch (e) {
-          return rpcToolError(id, i18n.localizeError(e, lang));
+          return done(rpcToolError(id, i18n.localizeError(e, lang)));
         }
       }
 
@@ -288,11 +359,11 @@ function ensureTenant(userId) {
     if (!row) {
       db.prepare('INSERT OR IGNORE INTO users (id, name) VALUES (?, ?)').run(uid(), userId);
       seedCategoriesIfEmpty(userId);
-      console.log(`[mcp-http] 新租户已开通: ${userId}`);
+      logger.info('tenant', { userId }, 'created=1');
     }
     tenantCache.add(userId);
   } catch (e) {
-    console.error('[mcp-http] ensureTenant 失败:', e && e.message);
+    logger.error('tenant', { userId, err: e && e.message }, 'created=0');
   }
 }
 
@@ -322,6 +393,31 @@ const server = http.createServer(async (req, res) => {
     return text(res, 400, 'bad url');
   }
 
+  /*
+   * 访问日志：挂在 res 的 finish 上，这样函数里几十个 early return 都能覆盖到，
+   * 不用在每处 return 前手写一行。
+   *
+   * info 档只记**失败的**请求（4xx/5xx）：
+   *   - 工作台一句「查一下」就会打 3~5 个 /api，全记下来会把 tools/call 那几行淹掉；
+   *   - 真正要排查的是「为什么 401 / 为什么 400」，这些一条都不能少。
+   * 成功请求与探针噪声（/health 每 30 秒一次、/vendor/* 静态资源）留到 debug 档。
+   *
+   * 路径里只取 pathname：?token=... 绝不能进日志。
+   */
+  const startedAt = Date.now();
+  let me = null;
+  res.on('finish', () => {
+    const status = res.statusCode;
+    const p = url.pathname;
+    const quiet = p === '/health' || p === '/healthz' || p.startsWith('/vendor/');
+    if (!logger.enabled('debug') && (status < 400 || quiet)) return;
+    logger.info('http', {
+      userId: me ? me.userId : '-',
+      status,
+      ms: Date.now() - startedAt,
+    }, `${req.method} ${p}`);
+  });
+
   // 本次请求的语言来源：?lang= → Cookie → Accept-Language → MYLF_LANG → zh-CN
   // 拿到 userId、并且鉴权通过之后，再叠加「账号默认语言」（user_prefs）并把 ?lang= 存成默认
   const seen = i18n.fromRequestEx(req, url);
@@ -344,7 +440,7 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  const me = identify(req, url);
+  me = identify(req, url);
   const isMcpPath = /^\/mcp(\/|$)/.test(url.pathname);
 
   // 无论从 MCP 还是工作台进来，第一次见到某人都给他开通租户（播种内置分类树）。
@@ -439,7 +535,7 @@ const server = http.createServer(async (req, res) => {
 
     const out = [];
     for (const m of msgs) {
-      const r = rpcHandle(m, userId, lang);
+      const r = rpcHandle(m, userId, lang, req);
       if (r) out.push(r);
     }
 
@@ -474,10 +570,35 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
+  // 第一行保留原样：运维/脚本都按 `listening on` 认「起来了」，别动它
   console.log(`[mcp-http] listening on http://${HOST}:${PORT}`);
+
+  /*
+   * 第二行回答「这次到底跑的是什么、什么时候起来的」：
+   * 容器反复重启时（QNAP 上很常见），光有 listening 看不出是同一个进程还是刚重启过，
+   * 也看不出是不是还在跑上周的镜像；dataDir 不可写时更要在这里就喊出来，
+   * 否则表现成「能连、但记不了账」——最难查的那种。
+   */
+  let writable = 0;
+  try {
+    fs.accessSync(DATA_DIR, fs.constants.W_OK);
+    writable = 1;
+  } catch {
+    writable = 0;
+  }
+  const upFields = {
+    v: SERVER_VERSION,
+    pid: process.pid,
+    at: new Date().toISOString(),
+    dataDir: DATA_DIR,
+    writable,
+    log: logger.LEVEL_NAME,
+  };
+  logger.info('up', upFields);
+  if (!writable) logger.warn('up', { dataDir: DATA_DIR }, 'warn=dataDir_not_writable');
+
   console.log(`[mcp-http] endpoint: POST /mcp/<userId>  (tools=${toolDefsFor(i18n.FALLBACK).length})`);
   console.log(`[mcp-http] workbench: GET /   login: GET /login   dashboard: GET /dashboard.html`);
-  console.log(`[mcp-http] dataDir: ${DATA_DIR}`);
 
   // 首次启动：没有账号就建一个管理员（密码写到 ADMIN-PASSWORD.txt，并强制首登改密）
   let boot = null;
