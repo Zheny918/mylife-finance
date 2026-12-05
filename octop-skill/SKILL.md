@@ -24,12 +24,16 @@ description: 个人财务记账与报表。当用户要记账、报一笔收支�
 | `account` | 账户名，如「招行」「微信」；不存在会自动创建 |
 | `category` | 分类名，可直接给二级（如「三餐」） |
 | `description` | 说明；尽量填，日后靠它检索 |
-| `date` | `YYYY-MM-DD`；不传为今天。要精确到时分秒就再给 `time:"14:32:05"` |
+| `date` | `YYYY-MM-DD`；不传为今天。要精确到时分秒就再给 `time:"14:32:05"`，或直接写 `date:"2026-11-16T14:32:05"` |
 | `merchant` / `member` / `project` / `tags` | 可选，不存在会自动创建 |
 
 例：`tx_add({type:"EXPENSE", amount:88, account:"招行", category:"三餐", description:"午餐"})`
 
 转账用 `type:"TRANSFER"` 并给 `toAccount`。
+
+**改时刻**：`tx_update` 只传 `date`（不带时分秒）表示「只改日期、原时刻保留」；要改时刻就带 `time`，或传带时分秒的 `date`。`00:00:00` 等于「没设时刻」，会在库里存成空而不是零点。
+
+**字段名要写对**：只认工具 schema 里声明过的参数。传了没声明的字段，若同时有别的正确字段，结果会带 `ignoredFields` 告诉你哪几个没被理；一个都没命中就直接报错——别把它当成「调用成功」。
 
 ## 查账
 

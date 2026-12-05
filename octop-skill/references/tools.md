@@ -10,13 +10,33 @@
 |---|---|---|
 | `tx_add` | 记一笔收支或转账；账户/分类/成员/商家/项目不存在时按名自动创建 | `account*` `amount*` `type` `category` `description` `date` `time` `tags` `member` `merchant` `project` `toAccount` `accountType` `toAccountType` |
 | `tx_list` | 查账，按类型/账户/分类/成员/商家/项目/日期区间/年份/tag/说明关键词过滤，倒序 | `type` `account` `category` `categoryId` `member` `merchant` `project` `from` `to` `year` `q` `tag` `page` `pageSize` `limit` `offset` `includeArchived` |
-| `tx_update` | 按 id 改一笔 | `id*` + 任意可改字段 |
+| `tx_update` | 按 id 改一笔；只传要改的字段 | `id*` + 任意可改字段（含 `time` 与 `accountType` / `toAccountType`） |
 | `tx_delete` | 按 id 删一笔 | `id*` |
 
 `type`：`EXPENSE` / `INCOME` / `TRANSFER`（转账需 `toAccount`）。
 `category` 传一级名会自动匹配其下全部二级；`categoryId` 同理（按 id 展开整棵子树）。1.3.0 起也接受**英文名**（`Dining Out` → 「外出美食」）与两级路径（`Food & Drink/Dining Out`、`Food & Drink > Dining Out`）；`category_add` / `category_update` 可带 `nameEn`，`category_list` 返回 `nameEn` / `parentNameEn`。
-`date` 只存日期，`time` 只存 `HH:MM:SS`；两者可分开传，也可用 `date: "2026-11-16T14:32:05"` 一次给全。
+
+### 日期与时刻（1.3.2 起的明确规则）
+
+`date` 存日期、`time` 存 `HH:MM:SS`，**改时刻有三档优先级**：
+
+1. 显式传了 `time` → 用它（`time: null` 或 `""` = 清掉时刻）；
+2. 没传 `time`，但 `date` 自带时分秒（`2026-11-16T21:45:10`）→ 用 `date` 里的；
+3. 两者都没有 → 保留原有时刻（只改日期时不会把时刻冲掉）。
+
+`00:00:00` 一律视为**未设时刻**，落库即 `NULL`；工作台表单对没有时刻的记录补的也是 `00:00:00`，两者语义相同。
+**格式不对会报错而不是静默清空**：`time: "25:99:99"`、`date: "2026-02-30"` 都返回错误，原值保持不变（1.3.1 及以前会把原时刻删掉还回 `ok: true`）。
+
 `year` 与 `from`/`to` 互斥，给了 `year` 就查整年。
+
+### 未知字段（1.3.2 起）
+
+工具只接受 `inputSchema` 里声明过的字段（外加服务端注入的 `userId`，`_` 前缀的键原样放过）：
+
+- 传了未知字段，但**至少命中一个已知字段** → 正常执行，返回对象里多一个 `ignoredFields: ["xxx"]`，明确告诉你哪几个没被理；
+- **一个已知字段都没命中** → 直接报错 `不支持的字段：xxx`，不会假装成功。
+
+1.3.1 及以前是「收下就忘、照样回 `ok: true`」——字段名写错时看不出任何异常，这类静默失败已消除。
 `tx_list` 的返回带 `total`（命中总数）、`page` / `pageSize` / `pages`，以及 `sum`（按同一筛选条件**跨页**求出的收入 / 支出 / 净额，转账不计入）。分页用 `page` + `pageSize`（默认 50，上限 5000）；旧的 `limit` / `offset` 仍然可用。
 每行还带 `categoryParent`：交易挂在**二级**分类时它是**一级分类名**，挂在**一级**或没挂分类时为 `null`。
 （做分类展示时用它拼「一级 / 二级」两列，不必再查一遍分类树。）

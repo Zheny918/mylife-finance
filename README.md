@@ -4,7 +4,7 @@
 
 把 MyLifeOS 的记账能力抽成**独立可复用技能**：一套零依赖 MCP Server（stdio + Streamable HTTP）加一个零依赖的图形工作台。WorkBuddy 里对话记账、Octop / Docker 里多人共用，底层是同一份代码、同一个 SQLite 库。
 
-> 当前 **v1.3.0** · Node **≥ 22.13** · **零 npm 依赖** · 工具 **44 个**（HTTP 模式下 43 个，`user_create` 被移除）· **界面与工具描述支持中英双语**
+> 当前 **v1.3.2** · Node **≥ 22.13** · **零 npm 依赖** · 工具 **44 个**（HTTP 模式下 43 个，`user_create` 被移除）· **界面与工具描述支持中英双语**
 
 界面长什么样 → [§3.1 界面预览](#31-界面预览)（11 个页签全截图）
 
@@ -160,6 +160,7 @@ MCP 是**无状态 HTTP**，账本只有服务端一份 —— 多个客户端�
 # 进程内跑（不需要起服务）
 node scripts/test-webapp-frontend.mjs
 node scripts/test-workbench-dom.mjs            # DOM_LANG=en 跑英文那一遍
+node scripts/test-tool-schema.mjs              # schema × handler 字段漂移门禁（静态）
 MYLF_DATA_DIR=<临时目录> node scripts/test-importers.mjs
 MYLF_DATA_DIR=<临时目录> node scripts/test-i18n-category.mjs
 
@@ -174,6 +175,8 @@ node scripts/check-docs-i18n.mjs               # 中英文档章节结构/代码
 # 需要先起一个实例，再用 SMOKE_BASE 指过去（另开一个终端）
 MYLF_DATA_DIR=<全新目录> MYLF_HTTP_PORT=3510 MYLF_ADMIN_PASSWORD=AdminPass123 node server-http.js
 SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/test-workbench-v2.mjs
+# MCP 契约测试还要直读库表看物理列，得把同一目录告诉它
+SMOKE_BASE=http://127.0.0.1:3510 SMOKE_DATA_DIR=<同一个全新目录> node scripts/test-mcp-tx-contract.mjs
 ```
 
 > HTTP 探针请用 `127.0.0.1` 而不是 `localhost`（后者可能解析到 `::1`）。
@@ -184,7 +187,9 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/
 | `test-accounts-v2.mjs` | 42 | 待改密闸门、`logout-others`、删号必须显式 `purge`、留墓碑且同名重建被拒、审计不含密码/token |
 | `test-webapp-http.mjs` | 36 | `/api/summary`、静态资源与路径穿越、`/info` 需凭据、看板出图，加**语言两层语义 5 条**（`?lang=en` 出英文、顺手清浏览器 Cookie、账号默认接班、Cookie 临时压住默认、临时选择不改默认） |
 | `e2e-octop-mcp.mjs` | 28 | 握手、43 工具、记账链路、137 分类播种、越权 403、非法 JSON/未知方法、**`serverInfo.version` 跟 `package.json` 一致**。**不幂等**，每次用全新 `MYLF_DATA_DIR` |
-| `test-workbench-v2.mjs` | 69 | 卡号/备注、余额调整三条路径、时分秒、按年/分类/关键词查询、**分页（page/pageSize/total/pages/sum 九条）**、六维报表聚合、分类同名校验 11 条 |
+| `test-workbench-v2.mjs` | 80 | 卡号/备注、余额调整三条路径、时分秒、按年/分类/关键词查询、**分页（page/pageSize/total/pages/sum 九条）**、六维报表聚合、分类同名校验 11 条，加**时间与标签语义 11 条**（`date` 带 T 改写时刻、不带 T 保留时刻、显式 `time` 优先、非法 `time`/不存在日期报 400、`00:00:00` 归一、`tags` 可清空） |
+| `test-mcp-tx-contract.mjs` | 26 | MCP 侧 `tx_add` / `tx_update` 契约：`inputSchema` 必须声明 `time`/`accountType`/`toAccountType`、三档时间优先级、非法值报错且原值不变、**直读 SQLite 断言 `time`/`tags` 物理列为 `NULL`**、未知字段「只未知→报错 / 有命中→带 `ignoredFields`」两档。需要 `SMOKE_DATA_DIR` 才能直读库表 |
+| `test-tool-schema.mjs` | 9 | 静态门禁：44 个工具的 `inputSchema.properties` 与 handler 实际读的 `args.*` 双向比对（含 helper 传递）。handler 认、schema 没声明的字段会被 MCP 客户端剥掉 → 功能静默失效，1.3.2 的 `tx_update` 缺 `time` 就属于这类 |
 | `test-workbench-dom.mjs` | 78 | 不需要浏览器：桩 DOM + 假 fetch/Chart，在 `vm` 里真跑模板脚本；首页 3 张图、混合图类型、11 页签、日期区间控件、**分页条与两行合计**、**报表默认今年**、**报表十张图（四维度各拆收入/支出、按 id 认领取数口径）**、**分类默认折叠与展开**；`DOM_LANG=en` 再跑一遍英文 |
 | `test-i18n-category.mjs` | 25 | 内置分类英文名齐全且唯一；用英文名记账（`Dining Out`）落到既有中文分类而不是新建；`一级/二级` 路径；老库自动回填；`nameEn` 的增/改/清空 |
 | `test-api-import.mjs` | 31 | 导入 API 端到端：别名识别、重复导入、CSV、各类 400，以及**伪造 `x-user-id` 无效**（1.1.1 起身份只由服务端决定）。**不幂等**，需全新 `MYLF_DATA_DIR` |
@@ -192,7 +197,7 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/
 | `test-webapp-frontend.mjs` | 20 | 从模板里抠出 `api()` 在 `vm` 里跑；另含「`headers` 未初始化」静态扫描（1.1.4 那个写入全挂的 bug 就是它守住的） |
 | `make-test-xlsx.mjs` | 20 | 自建 xlsx 后回读：共享字符串、日期序列号、inlineStr、XML 转义、CSV 引号 |
 
-合计 **537 项 0 失败**（上表逐项相加；`test-workbench-dom` 中英各跑一遍，两遍都计入）。其中需起实例的 221 项（46+36+42+28+69）在「**从镜像归档解出应用层直接 `node server-http.js`**」的实例上重跑同样全过，且与工作区源码逐字节比对一致 —— 证明打进 tar 的代码能跑，不只是源码树能跑。前端两套还会从该实例真实返回的 HTML 里再抠一次脚本执行。
+合计 **583 项 0 失败**（上表逐项相加；`test-workbench-dom` 中英各跑一遍，两遍都计入）。其中需起实例的 258 项（46+36+42+28+80+26）在「**从镜像归档解出应用层直接 `node server-http.js`**」的实例上重跑同样全过，且与工作区源码逐字节比对一致 —— 证明打进 tar 的代码能跑，不只是源码树能跑。前端两套还会从该实例真实返回的 HTML 里再抠一次脚本执行。
 
 ## 7 分类硬约束（1.2.2 起）
 
@@ -239,40 +244,41 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/
 
 ### 9.1 产物（`dist/`）
 
-现保留 **1.2.4 / 1.3.0 / 1.3.1** 各三件，共 666 MB（1.1.x 到 1.2.3 已清理）：
+现保留 **1.3.0 / 1.3.1 / 1.3.2** 各三件，共 666 MB（1.1.x 到 1.2.4 已清理）：
 
 | 版本 | tar（未压缩） | tar.gz | 技能 zip |
 |---|---|---|---|
-| 1.3.1（**当前，推荐**） | 163.6 MB | 58.5 MB | 7.9 KB |
+| 1.3.2（**当前，推荐**） | 163.6 MB | 58.5 MB | 8.8 KB |
+| 1.3.1 | 163.6 MB | 58.5 MB | 7.9 KB |
 | 1.3.0 | 163.6 MB | 58.5 MB | 7.9 KB |
-| 1.2.4 | 163.5 MB | 58.5 MB | 7.3 KB |
 
-1.3.1 的 sha256（搬运后 `sha256sum` 复核）：
+1.3.2 的 sha256（搬运后 `sha256sum` 复核）：
 
 | 产物 | sha256 |
 |---|---|
-| `.tar` | `9f6324eccfdb2b7d8c32c5af80aa3324a3768e128078b2fe5232beb3a52c79f9` |
-| `.tar.gz` | `58dc81f0db2fd92a21a79be9019faf4e6b7df00fb9f69e6bd57387fa0d113115` |
-| 技能 zip | `30af5abbcc0578766963fee9b5a9ee37b41748162e06b5d0dd21b7b745dc4e07` |
+| `.tar` | `826a8324360b9e946916386e20266eb252e096ddf89f6ed2a5ba33eccd100463` |
+| `.tar.gz` | `3481d7d84087ebb36481e0d77257f19b9fd8ef2e8c2eeb568a11392713a9f340` |
+| 技能 zip | `041906f464e880058ba2a800b5494fceb7019c97b0e9e04e9c19d7fe91d3ff3f` |
 
-> 技能 zip 与 1.3.0 的**逐字节相同**（sha256 一样）：这一版只动了工作台与镜像里的代码，`SKILL.md` 与 `references/tools.md` 没改。镜像 tar 变了，因为 `src/` 多出 `prefs.js`、`version.js` 两个文件（应用层 25 → 27 个文件）。
+> 1.3.2 的技能 zip **不再与上一版逐字节相同**：`SKILL.md` 与 `references/tools.md` 都补了「时间三档优先级」「`00:00:00` = 未设时刻」「未知字段两档处理」三节。镜像 tar 也变了（`src/tools.js`、`src/db.js`、两个入口与工作台模板都动了；应用层仍是 27 个文件）。
 
 ```bash
 node scripts/build-image-tar.mjs --gzip      # 无 Docker 也能出镜像文件 → dist/
 node scripts/verify-image-archive.mjs         # 结构 + 与工作区源码逐字节比对
 node scripts/pack-octop-skill.mjs             # 技能 zip → dist/
-docker load -i mylife-finance-mcp_1.3.1-linux-amd64.tar.gz
+docker load -i mylife-finance-mcp_1.3.2-linux-amd64.tar.gz
 ```
 
-对应 GitHub Release：[v1.3.1](https://github.com/Zheny918/mylife-finance/releases/tag/v1.3.1)（沿用 1.2.4 起的做法：只发版本说明与校验值，镜像 tar 体积超限不入库，产物从打包机 `dist/` 取）。
+对应 GitHub Release：[v1.3.2](https://github.com/Zheny918/mylife-finance/releases/tag/v1.3.2)（沿用 1.2.4 起的做法：只发版本说明与校验值，镜像 tar 体积超限不入库，产物从打包机 `dist/` 取）。
 
-1.2.4 / 1.3.0 的 sha256、归档格式差异、QNAP 导入步骤见 [docs/OCTOP-DEPLOY.md §14](docs/OCTOP-DEPLOY.md)（1.2.2、1.2.3 的产物已删，校验值仍留在那张表里备查）。
+1.3.0 / 1.3.1 的 sha256、归档格式差异、QNAP 导入步骤见 [docs/OCTOP-DEPLOY.md §14](docs/OCTOP-DEPLOY.md)（1.1.x ~ 1.2.4 的产物已删，校验值仍留在那张表里备查）。
 
 ### 9.2 版本历史
 
 | 版本 | 一句话 |
 |---|---|
-| **1.3.1** | 语言分两层：工作台右上角 **ZH / EN** 按钮只改本浏览器（会话 Cookie），**把 `?lang=en` 写在 MCP 连接器地址上**则写进账号默认（`user_prefs` 表，换设备/重启容器都跟着走）；顺手修 `serverInfo.version` 读 `package.json`（以前发到 1.3.0 仍报 `1.0.0`）与 `test-api-import` 还在发早已失效的 `x-user-id`；中英截图各 11 张 |
+| **1.3.2** | 修三处「静默失败」：`tx_update` 改时刻一直不生效（`inputSchema` 漏了 `time`，客户端按 schema 传参 ⇒ 字段被剥掉，handler 却早就在读）；非法 `time`/日期以前被静默忽略、`time:"25:99:99"` 还会把原时刻写成 `NULL` 再回 `ok:true`；未知字段以前「收下就忘、照样成功」。现在：`date`/`time`/保留原值三档优先级、非法值报错且原值不变、未知字段有命中带 `ignoredFields`、一个没命中就报错。同时统一 `00:00:00` = 未设时刻、`tags:""` 落 `NULL`，并加 `test-tool-schema.mjs` 挡 schema 漂移 |
+| 1.3.1 | 语言分两层：工作台右上角 **ZH / EN** 按钮只改本浏览器（会话 Cookie），**把 `?lang=en` 写在 MCP 连接器地址上**则写进账号默认（`user_prefs` 表，换设备/重启容器都跟着走）；顺手修 `serverInfo.version` 读 `package.json`（以前发到 1.3.0 仍报 `1.0.0`）与 `test-api-import` 还在发早已失效的 `x-user-id`；中英截图各 11 张 |
 | 1.3.0 | 中英双语：界面 / MCP 工具描述 / 错误消息 / 看板全部支持英文（`?lang=en`、Cookie、`Accept-Language`、`MYLF_LANG`）；分类新增 `name_en`（137 个内置分类带英文名，`Dining Out` 直接认成「外出美食」）；文档出英文版 `README.en.md`、`docs/OCTOP-DEPLOY.en.md`。**数据与工具名零变化**，中文环境升级无感 |
 | 1.2.4 | 报表页拆分：账户 / 成员 / 商家 / 项目 四个维度各拆成「收入统计」「支出统计」两张饼图（共 10 张），每张口径固定，不再随「类型」换算法 |
 | 1.2.3 | 收支明细分页（默认 20/页，可选 20–1000）+ 本页/全部两行合计；报表默认今年；分类一级折叠带底色 |
@@ -312,7 +318,7 @@ mylife-finance-skill/
 ├── docs/pic/                    # 界面截图（README §3.1 引用；调色板压缩，9.9MB→2.2MB）
 ├── docs/archive/                # 精简前的原版文档（v1.2.2）
 ├── octop-skill/                 # Octop 技能包源（打包进 dist/*.zip）
-├── scripts/                     # 打包 / 出镜像 / 9 套测试 / 重置数据 / i18n 门禁 / 截图压缩
+├── scripts/                     # 打包 / 出镜像 / 13 套测试 / schema 漂移门禁 / 重置数据 / i18n 门禁 / 截图压缩
 ├── fixtures/                    # 导入示例与测试文件
 ├── dist/                        # 打包产物
 └── src/

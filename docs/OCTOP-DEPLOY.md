@@ -5,11 +5,12 @@
 面向 **Docker 部署 + 家庭/团队多人**：两件套怎么装、连接器怎么填、用户怎么隔离、出问题怎么查。
 单机自用可以跳过容器，直接看 [§7](#7-单机自用stdio)。
 
-> **当前 v1.3.1**。三件套都在 `dist/`：`*.tar` / `*.tar.gz`（镜像）+ `mylife-finance-skill-*.zip`（技能）。
+> **当前 v1.3.2**。三件套都在 `dist/`：`*.tar` / `*.tar.gz`（镜像）+ `mylife-finance-skill-*.zip`（技能）。
 > 精简前的完整版文档存档在 [`docs/archive/OCTOP-DEPLOY-v1.2.2-original.md`](archive/OCTOP-DEPLOY-v1.2.2-original.md)。
 
 | 版本 | 变更 | 升级动作 |
 |---|---|---|
+| **1.3.2** | 修「静默失败」三连：① `tx_update` 改时刻一直不生效（`inputSchema` 里漏了 `time`，MCP 客户端按 schema 传参 ⇒ 字段被剥掉，而 handler 早就在读它）；② 非法时刻/日期以前被静默忽略，`time:"25:99:99"` 会把原时刻写成 `NULL` 还回 `ok:true`——现在**报错且原值不变**；③ 未知字段以前「收下就忘、照样 `ok:true`」，现在**有已知字段命中就带 `ignoredFields`，一个都没命中直接报错**。同时统一 `00:00:00` = 未设时刻、`tags:""` 落 `NULL`，并新增 schema 漂移门禁 `scripts/test-tool-schema.mjs` | 换镜像重建，`/data` 不动；**老库启动自动跑一趟幂等归一**（历史 `time='00:00:00'` 或 `''` → `NULL`，`tags=''` → `NULL`），不删任何行 |
 | **1.3.1** | 语言两层：工作台右上角 ZH / EN 只改本浏览器（会话 Cookie）；**连接器地址带 `?lang=en`** 写进账号默认（`user_prefs` 表，换设备/重启容器都跟随）；越权 `?lang=` 被 403 挡住。另修 `serverInfo.version`（以前恒报 `1.0.0`）与 `test-api-import` 的失效身份头 | 换镜像重建，`/data` 不动；**老库启动自动建 `user_prefs` 表**，没设过语言的账号按 `Accept-Language` → `MYLF_LANG` → 中文兜底 |
 | 1.3.0 | 中英双语：界面 / 工具描述 / 错误消息 / 看板支持英文（`?lang=en`、Cookie、`Accept-Language`、`MYLF_LANG`）；分类加 `name_en`（137 个内置分类带英文名）；本文件与 README 出英文版 | 换镜像重建，`/data` 不动；老库启动自动加列并回填英文名 |
 | 1.2.4 | 报表页拆分：账户 / 成员 / 商家 / 项目 四个维度各拆成「收入统计」「支出统计」两张饼图（共 10 张），每张口径固定 | 换镜像重建，`/data` 不动 |
@@ -116,7 +117,7 @@ OCTOP_NETWORK=octop_default \
 curl -s http://127.0.0.1:3458/health                    # 3) 验证
 ```
 
-镜像标签与 `package.json` 一致（当前 `mylife-finance-mcp:1.3.1`），可用 `MYLF_IMAGE` 覆盖。`/health` 正常返回：
+镜像标签与 `package.json` 一致（当前 `mylife-finance-mcp:1.3.2`），可用 `MYLF_IMAGE` 覆盖。`/health` 正常返回：
 
 ```json
 {"ok":true,"transport":"streamable-http","toolCount":43,"dataDir":"/data","categories":137}
@@ -134,7 +135,7 @@ curl -s http://127.0.0.1:3458/health                    # 3) 验证
 | **`docker-compose.standalone.yml`** | **只要有镜像** | 不用 | 独立 bridge + 发布 3458 | QNAP / 群晖 / 任意 Linux |
 | 粘进 Octop 自己的 compose | Octop 同机 | 可选 | 自动同网络 | 想省事 |
 
-**QNAP Container Station**：① 先在「映像」里确认 `mylife-finance-mcp:1.3.1` 在列（名字来自 tar 里 `manifest.json` 的 `RepoTags`；显示 `<none>` 就 `docker tag <ID> mylife-finance-mcp:1.3.1`）；②「应用程序 → 创建 → Docker Compose」；③ 整段粘入 standalone，只改两处：`image:` 实际名字、`MYLF_HTTP_TOKEN:`（**端口对局域网开放就必须设**，Octop 连接器 Headers 填同一个值）；④ 部署后容器「运行中」；⑤ `curl -s http://<NAS_IP>:3458/health`。
+**QNAP Container Station**：① 先在「映像」里确认 `mylife-finance-mcp:1.3.2` 在列（名字来自 tar 里 `manifest.json` 的 `RepoTags`；显示 `<none>` 就 `docker tag <ID> mylife-finance-mcp:1.3.2`）；②「应用程序 → 创建 → Docker Compose」；③ 整段粘入 standalone，只改两处：`image:` 实际名字、`MYLF_HTTP_TOKEN:`（**端口对局域网开放就必须设**，Octop 连接器 Headers 填同一个值）；④ 部署后容器「运行中」；⑤ `curl -s http://<NAS_IP>:3458/health`。
 
 **SSH / 任意 Linux**：
 
@@ -247,10 +248,10 @@ Docker 部署时 `~/.octop` 在容器里：
 
 ```bash
 docker exec -it <octop容器> sh
-unzip -o mylife-finance-skill-1.3.1.zip -d /data/.octop/agents/main/skills/
+unzip -o mylife-finance-skill-1.3.2.zip -d /data/.octop/agents/main/skills/
 ```
 
-也可在控制台「技能包」页直接上传 `dist/mylife-finance-skill-1.3.1.zip`。落盘结构：`skills/mylife-finance/{SKILL.md,references/tools.md}`。
+也可在控制台「技能包」页直接上传 `dist/mylife-finance-skill-1.3.2.zip`。落盘结构：`skills/mylife-finance/{SKILL.md,references/tools.md}`。
 
 ---
 
@@ -638,7 +639,7 @@ curl -s -o /dev/null -w "%{http_code}\n" -X POST http://<主机IP>:3458/mcp/zhan
 | `url` 末段 | 决定看哪本账：同名=同一本，换名=新建空账 |
 | `headers` | 必须是**该用户自己的 token**；拿 A 的配 `zhang` 会 403 |
 | 保存后 | 还要在连接器列表**手动启用**，否则工具不加载 |
-| 技能层 | 另需把 `dist/mylife-finance-skill-1.3.1.zip` 解到该机 `~/.workbuddy/skills/mylife-finance/` |
+| 技能层 | 另需把 `dist/mylife-finance-skill-1.3.2.zip` 解到该机 `~/.workbuddy/skills/mylife-finance/` |
 
 客户端强制 URL 以 `/mcp` 结尾时用查询参数形式：`http://192.168.1.20:3458/mcp?user=zhang`（已实测等价）。
 
@@ -676,7 +677,7 @@ docker restart mylife-finance-mcp && curl -s http://127.0.0.1:3458/health
 ```bash
 node scripts/build-image-tar.mjs --gzip                  # → dist/*.tar + *.tar.gz
 node scripts/build-image-tar.mjs --registry https://docker.1ms.run   # 换源
-node scripts/build-image-tar.mjs --tag mylife-finance-mcp:1.3.1 --platform linux/amd64
+node scripts/build-image-tar.mjs --tag mylife-finance-mcp:1.3.2 --platform linux/amd64
 node scripts/build-image-tar.mjs --format oci            # containerd / podman 用
 ```
 
@@ -698,17 +699,17 @@ node scripts/build-image-tar.mjs --format oci            # containerd / podman �
 **A. 有 SSH 的 Linux / NAS（最稳）**
 
 ```bash
-scp dist/mylife-finance-mcp_1.3.1-linux-amd64.tar.gz user@server:/tmp/
-docker load -i /tmp/mylife-finance-mcp_1.3.1-linux-amd64.tar.gz   # 期望 Loaded image: mylife-finance-mcp:1.3.1
-docker image inspect mylife-finance-mcp:1.3.1 --format '{{.Os}}/{{.Architecture}} {{.Config.Entrypoint}}'
+scp dist/mylife-finance-mcp_1.3.2-linux-amd64.tar.gz user@server:/tmp/
+docker load -i /tmp/mylife-finance-mcp_1.3.2-linux-amd64.tar.gz   # 期望 Loaded image: mylife-finance-mcp:1.3.2
+docker image inspect mylife-finance-mcp:1.3.2 --format '{{.Os}}/{{.Architecture}} {{.Config.Entrypoint}}'
 # 期望 linux/amd64 [/usr/local/bin/docker-entrypoint.sh]
 docker run -d --name mylife-finance-mcp -p 3458:3458 -v mylife-finance-data:/data \
   -e MYLF_PUBLIC_BASE_URL=http://192.168.130.8:3458 \
-  --restart unless-stopped mylife-finance-mcp:1.3.1
+  --restart unless-stopped mylife-finance-mcp:1.3.2
 curl -s http://127.0.0.1:3458/health
 ```
 
-**B. QNAP Container Station**：① SSH 里 `uname -m` 确认架构（`x86_64` 用 amd64 包；`aarch64` 需 `--platform linux/arm64` 重新生成）；②「映像 → 导入」选 `.tar`/`.tar.gz`；③ 列表出现 `mylife-finance-mcp:1.3.1`；④ 新建容器：端口 3458→3458、挂载到 `/data`、命令与入口**留空**、勾选自动重启；⑤ `curl http://<NAS_IP>:3458/health`。
+**B. QNAP Container Station**：① SSH 里 `uname -m` 确认架构（`x86_64` 用 amd64 包；`aarch64` 需 `--platform linux/arm64` 重新生成）；②「映像 → 导入」选 `.tar`/`.tar.gz`；③ 列表出现 `mylife-finance-mcp:1.3.2`；④ 新建容器：端口 3458→3458、挂载到 `/data`、命令与入口**留空**、勾选自动重启；⑤ `curl http://<NAS_IP>:3458/health`。
 
 > Container Station 仍报格式问题，说明它这版只认 `.tar`：改用 SSH + `docker load -i`（需先在「控制台 → 网络和文件服务」开 SSH）。接 Octop：`http://<NAS_IP>:3458/mcp/<userId>`，其余同 §5。
 
@@ -732,7 +733,7 @@ curl -s http://127.0.0.1:3458/health
 - **目标机必须是 Linux 容器模式**：Windows 切到 Windows containers 会报 `cannot load linux image on windows`。
 - **镜像内容**：不含 `workbench.js`（只跑 MCP）、`scripts/`、`docs/`、`fixtures/`。
 - **不含签名 / SBOM**，内部使用范畴。
-- **已做的验证（1.3.1）**：① 脚本结构校验（应用层 27 文件 + 8 目录、5 层 `diff_id` 逐层匹配、入口 755、无 gzip 层）；② 独立复核脚本从归档解出应用层，与工作区 **27 个文件逐字节 sha256 一致**（19 项检查全过，含这一版新增的 `src/prefs.js`、`src/version.js`）—— 证明包里的就是测过的代码；③ 把应用层解到磁盘直接 `node server-http.js`，跑 **221 项**测试全通过（`test-auth` 46 + `test-webapp-http` 36 + `test-accounts-v2` 42 + `e2e-octop-mcp` 28 + `test-workbench-v2` 69），覆盖登录、越权 403、强制改密、删号与同名重建、审计、按用户看板、MCP 握手与 **43 工具清单**、余额调整三路径、年份/分类筛选、**明细分页（page/pageSize/total/pages/sum）**、报表六维聚合、`categoryParent` 上卷、分类同名 11 条、**语言两层语义（`?lang=` 写账号默认并清 Cookie / 浏览器 Cookie 临时压住默认且不改默认）**、**`serverInfo.version` 跟 `package.json` 一致**；④ `.tar.gz` 的 gzip 头与 ISIZE 校验；⑤ i18n 六道门禁（487 条界面词条 + 129 条错误词条全译、5 个模板英文渲染零残留中文、44 个工具描述跨语言结构一致、137 个种子分类英文名唯一、中英文档结构比对 14 项）。**首次 `docker load` 请留意输出**，报错把原文发我。
+- **已做的验证（1.3.2）**：① 脚本结构校验（应用层 27 文件 + 8 目录、5 层 `diff_id` 逐层匹配、入口 755、无 gzip 层）；② 独立复核脚本从归档解出应用层，与工作区 **27 个文件逐字节 sha256 一致**（19 项检查全过）—— 证明包里的就是测过的代码；③ 把应用层解到磁盘直接 `node server-http.js`（四个独立实例、各自全新库），跑 **258 项**测试全通过（`test-auth` 46 + `test-webapp-http` 36 + `test-accounts-v2` 42 + `e2e-octop-mcp` 28 + `test-workbench-v2` 80 + `test-mcp-tx-contract` 26），覆盖登录、越权 403、强制改密、删号与同名重建、审计、按用户看板、MCP 握手与 43 工具清单、余额调整三路径、明细分页、六维报表、**`tx_update` 三档时间优先级（`date` 带 T 改写时刻 / 不带 T 保留时刻 / 显式 `time` 优先）**、**非法 `time`、`2026-02-30` 报错且原值不变**、**`00:00:00` 与 `tags:""` 直读 SQLite 确认为 `NULL`**、**未知字段两档语义（只未知→报错，有命中→带 `ignoredFields`）**；④ `.tar.gz` 的 gzip 头与 ISIZE 校验；⑤ i18n 六道门禁（488 条界面词条 + 133 条错误词条全译、5 个模板英文渲染零残留中文、44 个工具描述跨语言结构一致、137 个种子分类英文名唯一、中英文档结构比对 14 项）；⑥ 新增静态门禁 `test-tool-schema.mjs`（9 项）：44 个工具的 `inputSchema` 与 handler 实际读的 `args.*` 双向比对，**本轮 4 处变异全部按预期转红后还原**（去掉 schema 的 `time`、回退时间优先级、去掉未知字段拦截、回退空值归一），证明这条门禁和新增断言不是摆设。**首次 `docker load` 请留意输出**，报错把原文发我。
 - **老库（1.2.1 及更早）升级的分类唯一索引**：库里已有同名不同父级分类时，启动只提示并跳过建索引（不崩、不影响使用），新增仍由应用层拦截；「分类管理 → 扫描重复」合并后重启即自动补上。该路径实机验证过（造 2 条历史重名 → 启动 → 拦截 → 合并 → 重启 → 索引生效）。
 
 复核搬运是否出错：
@@ -745,24 +746,27 @@ node scripts/verify-image-archive.mjs      # 默认查 dist/ 下当前版本的 
 
 ### 14.4 产物清单与校验值
 
-`dist/` 现保留 1.2.4 / 1.3.0 / 1.3.1 各三件，合计 **666 MB**（1.1.x 到 1.2.3 已清理）：
+`dist/` 现保留 1.3.0 / 1.3.1 / 1.3.2 各三件，合计 **666 MB**（1.1.x 到 1.2.4 已清理）：
 
 | 版本 | 产物 | 大小 | sha256 |
 |---|---|---|---|
-| **1.3.1** | `.tar` | 163.6 MB | `9f6324eccfdb2b7d8c32c5af80aa3324a3768e128078b2fe5232beb3a52c79f9` |
-| **1.3.1** | `.tar.gz` | 58.5 MB | `58dc81f0db2fd92a21a79be9019faf4e6b7df00fb9f69e6bd57387fa0d113115` |
-| **1.3.1** | 技能 zip | 7.9 KB | `30af5abbcc0578766963fee9b5a9ee37b41748162e06b5d0dd21b7b745dc4e07` |
+| **1.3.2** | `.tar` | 163.6 MB | `826a8324360b9e946916386e20266eb252e096ddf89f6ed2a5ba33eccd100463` |
+| **1.3.2** | `.tar.gz` | 58.5 MB | `3481d7d84087ebb36481e0d77257f19b9fd8ef2e8c2eeb568a11392713a9f340` |
+| **1.3.2** | 技能 zip | 8.8 KB | `041906f464e880058ba2a800b5494fceb7019c97b0e9e04e9c19d7fe91d3ff3f` |
+| 1.3.1 | `.tar` | 163.6 MB | `9f6324eccfdb2b7d8c32c5af80aa3324a3768e128078b2fe5232beb3a52c79f9` |
+| 1.3.1 | `.tar.gz` | 58.5 MB | `58dc81f0db2fd92a21a79be9019faf4e6b7df00fb9f69e6bd57387fa0d113115` |
+| 1.3.1 | 技能 zip | 7.9 KB | `30af5abbcc0578766963fee9b5a9ee37b41748162e06b5d0dd21b7b745dc4e07` |
 | 1.3.0 | `.tar` | 163.6 MB | `076fe94ef7b685deddd2e52c7d8ae752561a90aeebada4a31bf4efc9b198a125` |
 | 1.3.0 | `.tar.gz` | 58.5 MB | `4c4cdd1f753ccec2fcb14df586b30adc3fd4130526625a7cc729e0567bebda2f` |
 | 1.3.0 | 技能 zip | 7.9 KB | `30af5abbcc0578766963fee9b5a9ee37b41748162e06b5d0dd21b7b745dc4e07` |
-| 1.2.4 | `.tar` | 163.5 MB | `d1cdd7f4e2ecc590a7a80af2d2286fede722549b10b52d085b2d855bf2ec42a0` |
-| 1.2.4 | `.tar.gz` | 58.5 MB | `016e446f657f0ff83294c56f64d5a405ba997c55a29d44dc5d85b771bffa749c` |
-| 1.2.4 | 技能 zip | 7.3 KB | `bcfaf3ef9ea60320b3b70ced42f89053dd813d7f891d51fcacc0afd8b5235d9b` |
 
-已清理的两个旧版（产物已删，校验值留档 —— 手里还存着旧包的人可以照此核对是不是原件）：
+已清理的旧版（产物已删，校验值留档 —— 手里还存着旧包的人可以照此核对是不是原件）：
 
 | 版本 | 产物 | 大小 | sha256 |
 |---|---|---|---|
+| 1.2.4 | `.tar` | 163.5 MB | `d1cdd7f4e2ecc590a7a80af2d2286fede722549b10b52d085b2d855bf2ec42a0` |
+| 1.2.4 | `.tar.gz` | 58.5 MB | `016e446f657f0ff83294c56f64d5a405ba997c55a29d44dc5d85b771bffa749c` |
+| 1.2.4 | 技能 zip | 7.3 KB | `bcfaf3ef9ea60320b3b70ced42f89053dd813d7f891d51fcacc0afd8b5235d9b` |
 | 1.2.3 | `.tar` | 163.5 MB | `0b0545bf7ddb4d6be732ffb6142939d8c12c0a491bdc7df11b9554a20c43e3ca` |
 | 1.2.3 | `.tar.gz` | 58.5 MB | `761f5fd1d4342867eb3545888a3e715876c2a4f879d335ffb3d3faa5c574bb17` |
 | 1.2.3 | 技能 zip | 7.2 KB | `2a3896c618f9a1ae358efc06755e8d75442389ad51de25d7f5250d1de9a3e95c` |

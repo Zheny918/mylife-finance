@@ -5,11 +5,12 @@
 For **Docker deployment + family/team multi-user**: how to install the pair, how to fill in the connector, how users are isolated, and how to troubleshoot.
 Single-machine personal use can skip containers and go straight to [§7](#7-single-user-local-stdio).
 
-> **Current v1.3.1.** All three artifacts are in `dist/`: `*.tar` / `*.tar.gz` (image) + `mylife-finance-skill-*.zip` (skill).
+> **Current v1.3.2.** All three artifacts are in `dist/`: `*.tar` / `*.tar.gz` (image) + `mylife-finance-skill-*.zip` (skill).
 > The full pre-trim document is archived at [`docs/archive/OCTOP-DEPLOY-v1.2.2-original.md`](archive/OCTOP-DEPLOY-v1.2.2-original.md).
 
 | Version | Change | Upgrade action |
 |---|---|---|
+| **1.3.2** | Fixes three silent-failure paths: ① editing the time of a transaction never took effect (`tx_update` was missing `time` in its `inputSchema`, so MCP clients — which send only the declared fields — had it stripped, while the handler had been reading it all along); ② invalid times/dates used to be ignored silently, and `time:"25:99:99"` would overwrite the existing time with `NULL` and still return `ok:true` — now it **errors out and keeps the original value**; ③ unknown fields used to be swallowed with a cheerful `ok:true` — now **the call proceeds with `ignoredFields` when at least one known field matched, and fails outright when none did**. Also unifies `00:00:00` = no time of day and `tags:""` → `NULL`, and adds the schema-drift gate `scripts/test-tool-schema.mjs` | Swap image and rebuild, `/data` untouched; **an old database runs a one-off idempotent normalisation on startup** (historical `time='00:00:00'` or `''` → `NULL`, `tags=''` → `NULL`). No rows are deleted |
 | **1.3.1** | Two language layers: the ZH / EN button in the top-right of the workbench changes this browser only (session cookie); **putting `?lang=en` on the connector URL** writes it into the account default (`user_prefs`, so it follows you across devices and container restarts); a `?lang=` on someone else's ledger is rejected with 403. Also fixed `serverInfo.version` (it always reported `1.0.0`) and the dead identity header in `test-api-import` | Swap image and rebuild, `/data` untouched; **an old database gains the `user_prefs` table on startup**, and accounts that never chose a language fall back to `Accept-Language` → `MYLF_LANG` → Chinese |
 | **1.3.0** | Chinese and English: the UI, tool descriptions, error messages and the dashboard can be served in English (`?lang=en`, cookie, `Accept-Language`, `MYLF_LANG`); categories gained `name_en` (137 built-in English names); this guide and the README now have English editions | Swap image and rebuild, `/data` untouched; an old database gains the column and the English names on startup |
 | **1.2.4** | Reports page split: each of the four dimensions — account / member / merchant / project — is split into "income stats" and "expense stats" pie charts (10 charts total), each with a fixed definition | Swap image and rebuild, `/data` untouched |
@@ -247,10 +248,10 @@ Under Docker, `~/.octop` lives in the container:
 
 ```bash
 docker exec -it <octop container> sh
-unzip -o mylife-finance-skill-1.3.1.zip -d /data/.octop/agents/main/skills/
+unzip -o mylife-finance-skill-1.3.2.zip -d /data/.octop/agents/main/skills/
 ```
 
-You can also upload `dist/mylife-finance-skill-1.3.1.zip` directly on the console's "skill packages" page. On-disk layout: `skills/mylife-finance/{SKILL.md,references/tools.md}`.
+You can also upload `dist/mylife-finance-skill-1.3.2.zip` directly on the console's "skill packages" page. On-disk layout: `skills/mylife-finance/{SKILL.md,references/tools.md}`.
 
 ---
 
@@ -639,7 +640,7 @@ Client (WorkBuddy "Connectors → Custom connector → Configure MCP"):
 | Last segment of `url` | Decides which ledger you see: same name = same ledger, different name = a new empty ledger |
 | `headers` | Must be **that user's own token**; using A's token with `zhang` gives 403 |
 | After saving | You still have to **enable it manually** in the connector list, otherwise the tools are not loaded |
-| Skill layer | Separately, unzip `dist/mylife-finance-skill-1.3.1.zip` into `~/.workbuddy/skills/mylife-finance/` on that machine |
+| Skill layer | Separately, unzip `dist/mylife-finance-skill-1.3.2.zip` into `~/.workbuddy/skills/mylife-finance/` on that machine |
 
 If the client forces the URL to end with `/mcp`, use the query-parameter form: `http://192.168.1.20:3458/mcp?user=zhang` (verified equivalent).
 
@@ -677,7 +678,7 @@ The machine where you edit code has no Docker (or the engine won't start), and y
 ```bash
 node scripts/build-image-tar.mjs --gzip                  # → dist/*.tar + *.tar.gz
 node scripts/build-image-tar.mjs --registry https://docker.1ms.run   # switch registry
-node scripts/build-image-tar.mjs --tag mylife-finance-mcp:1.3.1 --platform linux/amd64
+node scripts/build-image-tar.mjs --tag mylife-finance-mcp:1.3.2 --platform linux/amd64
 node scripts/build-image-tar.mjs --format oci            # for containerd / podman
 ```
 
@@ -699,17 +700,17 @@ Early artifacts were in the OCI layout, and QNAP rejected them as "docker format
 **A. Linux / NAS with SSH (most reliable)**
 
 ```bash
-scp dist/mylife-finance-mcp_1.3.1-linux-amd64.tar.gz user@server:/tmp/
-docker load -i /tmp/mylife-finance-mcp_1.3.1-linux-amd64.tar.gz   # expect Loaded image: mylife-finance-mcp:1.3.1
-docker image inspect mylife-finance-mcp:1.3.1 --format '{{.Os}}/{{.Architecture}} {{.Config.Entrypoint}}'
+scp dist/mylife-finance-mcp_1.3.2-linux-amd64.tar.gz user@server:/tmp/
+docker load -i /tmp/mylife-finance-mcp_1.3.2-linux-amd64.tar.gz   # expect Loaded image: mylife-finance-mcp:1.3.2
+docker image inspect mylife-finance-mcp:1.3.2 --format '{{.Os}}/{{.Architecture}} {{.Config.Entrypoint}}'
 # expect linux/amd64 [/usr/local/bin/docker-entrypoint.sh]
 docker run -d --name mylife-finance-mcp -p 3458:3458 -v mylife-finance-data:/data \
   -e MYLF_PUBLIC_BASE_URL=http://192.168.130.8:3458 \
-  --restart unless-stopped mylife-finance-mcp:1.3.1
+  --restart unless-stopped mylife-finance-mcp:1.3.2
 curl -s http://127.0.0.1:3458/health
 ```
 
-**B. QNAP Container Station**: ① in SSH, run `uname -m` to confirm the architecture (`x86_64` uses the amd64 package; `aarch64` requires regenerating with `--platform linux/arm64`); ② "Images → Import" and pick the `.tar`/`.tar.gz`; ③ `mylife-finance-mcp:1.3.1` appears in the list; ④ create a container: port 3458→3458, mount to `/data`, **leave command and entrypoint empty**, tick auto-restart; ⑤ `curl http://<NAS_IP>:3458/health`.
+**B. QNAP Container Station**: ① in SSH, run `uname -m` to confirm the architecture (`x86_64` uses the amd64 package; `aarch64` requires regenerating with `--platform linux/arm64`); ② "Images → Import" and pick the `.tar`/`.tar.gz`; ③ `mylife-finance-mcp:1.3.2` appears in the list; ④ create a container: port 3458→3458, mount to `/data`, **leave command and entrypoint empty**, tick auto-restart; ⑤ `curl http://<NAS_IP>:3458/health`.
 
 > If Container Station still complains about the format, this version of it only accepts `.tar`: switch to SSH + `docker load -i` (enable SSH first under "Control Panel → Network & File Service"). To connect Octop: `http://<NAS_IP>:3458/mcp/<userId>`, the rest as in §5.
 
@@ -733,7 +734,7 @@ The script self-checks the structure (any mismatch → `exit 1`): `manifest.json
 - **The target machine must be in Linux container mode**: switching Windows to Windows containers reports `cannot load linux image on windows`.
 - **Image contents**: no `workbench.js` (runs the MCP only), no `scripts/`, `docs/`, `fixtures/`.
 - **No signature / SBOM**, intended for internal use.
-- **What has been verified (1.3.1)**: ① script structure check (application layer 27 files + 8 directories, 5 layers with matching `diff_id` layer by layer, entrypoint 755, no gzip layers); ② an independent re-check script extracted the application layer from the archive and it was **byte-for-byte sha256 identical to the 27 files in the working tree** (all 19 checks passed, including this release's new `src/prefs.js` and `src/version.js`) — proving the package contains exactly the code that was tested; ③ extracting the application layer to disk and running `node server-http.js` directly ran **221 tests**, all passing (`test-auth` 46 + `test-webapp-http` 36 + `test-accounts-v2` 42 + `e2e-octop-mcp` 28 + `test-workbench-v2` 69), covering login, 403 on privilege violation, forced password change, deleting an account and recreating the same name, audit, per-user dashboard, MCP handshake and the **43-tool list**, the three balance adjustment paths, year/category filters, **transaction pagination (page/pageSize/total/pages/sum)**, six-dimension report aggregation, `categoryParent` roll-up, 11 duplicate-category cases, **the two language layers (`?lang=` writes the account default and clears the cookie / a browser cookie temporarily overrides the default without changing it)**, and **`serverInfo.version` matching `package.json`**; ④ gzip header and ISIZE check on the `.tar.gz`; ⑤ six i18n gates (487 UI msgids + 129 error msgids fully translated, zero Chinese left in the English rendering of the five templates, tool descriptions structurally identical across languages, 137 unique English category names, 14 structural checks across the zh/en documents). **Watch the output of the first `docker load`**, and send me the raw error if it fails.
+- **What has been verified (1.3.2)**: ① script structure check (application layer 27 files + 8 directories, 5 layers with matching `diff_id` layer by layer, entrypoint 755, no gzip layers); ② an independent re-check script extracted the application layer from the archive and it was **byte-for-byte sha256 identical to the 27 files in the working tree** (all 19 checks passed) — proving the package contains exactly the code that was tested; ③ extracting the application layer to disk and running `node server-http.js` directly (four separate instances, each on a fresh database) ran **258 tests**, all passing (`test-auth` 46 + `test-webapp-http` 36 + `test-accounts-v2` 42 + `e2e-octop-mcp` 28 + `test-workbench-v2` 80 + `test-mcp-tx-contract` 26), covering login, 403 on privilege violation, forced password change, deleting an account and recreating the same name, audit, per-user dashboard, MCP handshake and the 43-tool list, the three balance adjustment paths, transaction pagination, six-dimension reports, **the three-tier time precedence in `tx_update` (`date` with a time of day rewrites it / `date` alone keeps it / an explicit `time` wins)**, **invalid `time` and `2026-02-30` erroring out while keeping the original value**, **`00:00:00` and `tags:""` confirmed as `NULL` by reading SQLite directly**, and **both unknown-field behaviours (unknown-only → error, known field present → `ignoredFields`)**; ④ gzip header and ISIZE check on the `.tar.gz`; ⑤ six i18n gates (488 UI msgids + 133 error msgids fully translated, zero Chinese left in the English rendering of the five templates, tool descriptions structurally identical across languages, 137 unique English category names, 14 structural checks across the zh/en documents); ⑥ the new static gate `test-tool-schema.mjs` (9 checks): bidirectional comparison of each tool's `inputSchema` against the `args.*` its handler actually reads — **all four mutations made this round turned red as expected and were then restored** (removing `time` from the schema, reverting the time precedence, dropping the unknown-field guard, reverting the empty-value normalisation), proving the gate and the new assertions are not decoration. **Watch the output of the first `docker load`**, and send me the raw error if it fails.
 - **The category unique index upgraded from old databases (1.2.1 and earlier)**: when the database already has same-name categories under different parents, startup only warns and skips index creation (no crash, no impact on use), and new inserts are still intercepted at the app layer; after merging in "Categories → scan duplicates" the index is added automatically on the next restart. This path was verified on a real machine (create 2 historical duplicates → start → intercept → merge → restart → index active).
 
 Re-check the transfer:
@@ -746,24 +747,27 @@ No Docker required, it does four things: confirm it is a valid Docker Archive; t
 
 ### 14.4 Artifact list and checksums
 
-`dist/` currently keeps three pieces each for 1.2.4 / 1.3.0 / 1.3.1, **666 MB** in total (everything from 1.1.x up to 1.2.3 has been cleaned up):
+`dist/` currently keeps three pieces each for 1.3.0 / 1.3.1 / 1.3.2, **666 MB** in total (everything from 1.1.x up to 1.2.4 has been cleaned up):
 
 | Version | Artifact | Size | sha256 |
 |---|---|---|---|
-| **1.3.1** | `.tar` | 163.6 MB | `9f6324eccfdb2b7d8c32c5af80aa3324a3768e128078b2fe5232beb3a52c79f9` |
-| **1.3.1** | `.tar.gz` | 58.5 MB | `58dc81f0db2fd92a21a79be9019faf4e6b7df00fb9f69e6bd57387fa0d113115` |
-| **1.3.1** | skill zip | 7.9 KB | `30af5abbcc0578766963fee9b5a9ee37b41748162e06b5d0dd21b7b745dc4e07` |
+| **1.3.2** | `.tar` | 163.6 MB | `826a8324360b9e946916386e20266eb252e096ddf89f6ed2a5ba33eccd100463` |
+| **1.3.2** | `.tar.gz` | 58.5 MB | `3481d7d84087ebb36481e0d77257f19b9fd8ef2e8c2eeb568a11392713a9f340` |
+| **1.3.2** | skill zip | 8.8 KB | `041906f464e880058ba2a800b5494fceb7019c97b0e9e04e9c19d7fe91d3ff3f` |
+| 1.3.1 | `.tar` | 163.6 MB | `9f6324eccfdb2b7d8c32c5af80aa3324a3768e128078b2fe5232beb3a52c79f9` |
+| 1.3.1 | `.tar.gz` | 58.5 MB | `58dc81f0db2fd92a21a79be9019faf4e6b7df00fb9f69e6bd57387fa0d113115` |
+| 1.3.1 | skill zip | 7.9 KB | `30af5abbcc0578766963fee9b5a9ee37b41748162e06b5d0dd21b7b745dc4e07` |
 | 1.3.0 | `.tar` | 163.6 MB | `076fe94ef7b685deddd2e52c7d8ae752561a90aeebada4a31bf4efc9b198a125` |
 | 1.3.0 | `.tar.gz` | 58.5 MB | `4c4cdd1f753ccec2fcb14df586b30adc3fd4130526625a7cc729e0567bebda2f` |
 | 1.3.0 | skill zip | 7.9 KB | `30af5abbcc0578766963fee9b5a9ee37b41748162e06b5d0dd21b7b745dc4e07` |
-| 1.2.4 | `.tar` | 163.5 MB | `d1cdd7f4e2ecc590a7a80af2d2286fede722549b10b52d085b2d855bf2ec42a0` |
-| 1.2.4 | `.tar.gz` | 58.5 MB | `016e446f657f0ff83294c56f64d5a405ba997c55a29d44dc5d85b771bffa749c` |
-| 1.2.4 | skill zip | 7.3 KB | `bcfaf3ef9ea60320b3b70ced42f89053dd813d7f891d51fcacc0afd8b5235d9b` |
 
-Two older versions have been cleaned up (artifacts deleted, checksums kept for the record — anyone still holding an old package can verify it is the genuine one):
+Older versions have been cleaned up (artifacts deleted, checksums kept for the record — anyone still holding an old package can verify it is the genuine one):
 
 | Version | Artifact | Size | sha256 |
 |---|---|---|---|
+| 1.2.4 | `.tar` | 163.5 MB | `d1cdd7f4e2ecc590a7a80af2d2286fede722549b10b52d085b2d855bf2ec42a0` |
+| 1.2.4 | `.tar.gz` | 58.5 MB | `016e446f657f0ff83294c56f64d5a405ba997c55a29d44dc5d85b771bffa749c` |
+| 1.2.4 | skill zip | 7.3 KB | `bcfaf3ef9ea60320b3b70ced42f89053dd813d7f891d51fcacc0afd8b5235d9b` |
 | 1.2.3 | `.tar` | 163.5 MB | `0b0545bf7ddb4d6be732ffb6142939d8c12c0a491bdc7df11b9554a20c43e3ca` |
 | 1.2.3 | `.tar.gz` | 58.5 MB | `761f5fd1d4342867eb3545888a3e715876c2a4f879d335ffb3d3faa5c574bb17` |
 | 1.2.3 | skill zip | 7.2 KB | `2a3896c618f9a1ae358efc06755e8d75442389ad51de25d7f5250d1de9a3e95c` |

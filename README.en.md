@@ -4,7 +4,7 @@
 
 The bookkeeping engine of MyLifeOS, extracted into a **standalone reusable skill**: one zero-dependency MCP server (stdio + Streamable HTTP) plus a zero-dependency web workbench. Chat-driven bookkeeping inside WorkBuddy and multi-user sharing in Octop / Docker all run the same code against the same SQLite database.
 
-> Current **v1.3.0** · Node **≥ 22.13** · **zero npm dependencies** · **44 tools** (43 under HTTP mode, `user_create` removed) · **UI and tool metadata in Chinese and English**
+> Current **v1.3.2** · Node **≥ 22.13** · **zero npm dependencies** · **44 tools** (43 under HTTP mode, `user_create` removed) · **UI and tool metadata in Chinese and English**
 
 What the UI looks like → [§3.1 Screenshots](#31-screenshots) (all eleven tabs)
 
@@ -160,6 +160,7 @@ Every tool accepts an optional `userId` (default `default`); **in HTTP mode the 
 # In-process (no server needed)
 node scripts/test-webapp-frontend.mjs
 node scripts/test-workbench-dom.mjs            # DOM_LANG=en runs the English path
+node scripts/test-tool-schema.mjs              # schema x handler field-drift gate (static)
 MYLF_DATA_DIR=<temp dir> node scripts/test-importers.mjs
 MYLF_DATA_DIR=<temp dir> node scripts/test-i18n-category.mjs
 
@@ -174,6 +175,8 @@ node scripts/check-docs-i18n.mjs               # zh/en docs: heading structure, 
 # Needs a running instance pointed at by SMOKE_BASE
 MYLF_DATA_DIR=<fresh dir> MYLF_HTTP_PORT=3510 MYLF_ADMIN_PASSWORD=AdminPass123 node server-http.js
 SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/test-workbench-v2.mjs
+# the MCP contract test also reads the database directly, so point it at the same dir
+SMOKE_BASE=http://127.0.0.1:3510 SMOKE_DATA_DIR=<the same fresh dir> node scripts/test-mcp-tx-contract.mjs
 ```
 
 > Use `127.0.0.1`, not `localhost`, for HTTP probes (the latter may resolve to `::1`).
@@ -184,7 +187,9 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/
 | `test-accounts-v2.mjs` | 42 | forced password change gate, `logout-others`, deleting an account requires an explicit `purge`, tombstones block name reuse, audit log never contains passwords or tokens |
 | `test-webapp-http.mjs` | 36 | `/api/summary`, static assets and path traversal, `/info` requires credentials, dashboard rendering, plus **5 assertions on the two language layers** (`?lang=en` renders English, it also clears the browser cookie, the account default takes over, a cookie can temporarily override the default, and the temporary choice does not change the default) |
 | `e2e-octop-mcp.mjs` | 28 | handshake, 43 tools, bookkeeping round-trip, 137 seeded categories, 403 on privilege escalation, invalid JSON and unknown methods, **`serverInfo.version` matches `package.json`**. **Not idempotent** — use a fresh `MYLF_DATA_DIR` every time |
-| `test-workbench-v2.mjs` | 69 | card number / note, the three balance-adjustment paths, time of day, queries by year / category / keyword, **pagination (nine assertions on page/pageSize/total/pages/sum)**, six-dimension report aggregates, eleven category-name assertions |
+| `test-workbench-v2.mjs` | 80 | card number / note, the three balance-adjustment paths, time of day, queries by year / category / keyword, **pagination (nine assertions on page/pageSize/total/pages/sum)**, six-dimension report aggregates, eleven category-name assertions, plus **eleven time-and-tag semantics assertions** (`date` with a time of day rewrites it, `date` alone keeps it, an explicit `time` wins, invalid `time`/impossible date return 400, `00:00:00` normalised, `tags` can be cleared) |
+| `test-mcp-tx-contract.mjs` | 26 | MCP-side `tx_add` / `tx_update` contract: `inputSchema` must declare `time`/`accountType`/`toAccountType`, the three-tier time precedence, invalid values erroring out while the original value survives, **reading SQLite directly to assert `time`/`tags` are physically `NULL`**, and both unknown-field behaviours (unknown-only → error, something matched → `ignoredFields`). Requires `SMOKE_DATA_DIR` |
+| `test-tool-schema.mjs` | 9 | static gate: each of the 44 tools' `inputSchema.properties` compared both ways against the `args.*` its handler actually reads (helper calls included). A field the handler reads but the schema omits gets stripped by MCP clients → the feature silently dies; 1.3.2's missing `tx_update.time` was exactly this |
 | `test-workbench-dom.mjs` | 78 | no browser needed: stub DOM plus fake fetch/Chart, the template script really runs inside `vm`; 3 charts on Home, mixed chart types, 11 tabs, the date-range control, **pagination and two-row totals**, **reports default to this year**, **ten report charts (each dimension split into income/expense, measure asserted by id)**, **collapsed-by-default categories**, English run with `DOM_LANG=en` |
 | `test-i18n-category.mjs` | 25 | every built-in category has a unique `name_en`; recording with an English name (`Dining Out`) lands on the existing Chinese category instead of creating a duplicate; `parent/child` paths; old databases backfilled; add/update/clear of `nameEn` |
 | `test-api-import.mjs` | 31 | import API end to end: alias detection, duplicate imports, CSV, the various 400s, and **a forged `x-user-id` has no effect** (identity is decided by the server since 1.1.1). **Not idempotent** — needs a fresh `MYLF_DATA_DIR` |
@@ -192,7 +197,7 @@ SMOKE_BASE=http://127.0.0.1:3510 SMOKE_ADMIN_PASSWORD=AdminPass123 node scripts/
 | `test-webapp-frontend.mjs` | 20 | extracts `api()` from the template and runs it in `vm`; also a static scan for "headers used before initialisation" (the bug that broke every write in 1.1.4) |
 | `make-test-xlsx.mjs` | 20 | writes xlsx files and reads them back: shared strings, date serials, inlineStr, XML escaping, CSV quoting |
 
-**537 items, 0 failures** (the rows above added up; `test-workbench-dom` is counted twice because the Chinese and English passes both run). Of those, the 221 instance-dependent items (46+36+42+28+69) are also re-run against **an instance started directly from the layer extracted out of the image archive**, byte-compared with the workspace sources — proof that the code inside the tar actually runs, not just the source tree.
+**583 items, 0 failures** (the rows above added up; `test-workbench-dom` is counted twice because the Chinese and English passes both run). Of those, the 258 instance-dependent items (46+36+42+28+80+26) are also re-run against **an instance started directly from the layer extracted out of the image archive**, byte-compared with the workspace sources — proof that the code inside the tar actually runs, not just the source tree.
 
 ## 7 Category hard constraint (since 1.2.2)
 
@@ -239,40 +244,41 @@ Resolution order: **`?lang=` → cookie → account default → `Accept-Language
 
 ### 9.1 Artefacts (`dist/`)
 
-Three versions are retained — **1.2.4 / 1.3.0 / 1.3.1**, three files each, 666 MB in total (everything from 1.1.x up to 1.2.3 has been cleaned up):
+Three versions are retained — **1.3.0 / 1.3.1 / 1.3.2**, three files each, 666 MB in total (everything from 1.1.x up to 1.2.4 has been cleaned up):
 
 | Version | tar (uncompressed) | tar.gz | Skill zip |
 |---|---|---|---|
-| 1.3.1 (**current, recommended**) | 163.6 MB | 58.5 MB | 7.9 KB |
+| 1.3.2 (**current, recommended**) | 163.6 MB | 58.5 MB | 8.8 KB |
+| 1.3.1 | 163.6 MB | 58.5 MB | 7.9 KB |
 | 1.3.0 | 163.6 MB | 58.5 MB | 7.9 KB |
-| 1.2.4 | 163.5 MB | 58.5 MB | 7.3 KB |
 
-sha256 of 1.3.1 (re-checked with `sha256sum` after copying):
+sha256 of 1.3.2 (re-checked with `sha256sum` after copying):
 
 | Artefact | sha256 |
 |---|---|
-| `.tar` | `9f6324eccfdb2b7d8c32c5af80aa3324a3768e128078b2fe5232beb3a52c79f9` |
-| `.tar.gz` | `58dc81f0db2fd92a21a79be9019faf4e6b7df00fb9f69e6bd57387fa0d113115` |
-| Skill zip | `30af5abbcc0578766963fee9b5a9ee37b41748162e06b5d0dd21b7b745dc4e07` |
+| `.tar` | `826a8324360b9e946916386e20266eb252e096ddf89f6ed2a5ba33eccd100463` |
+| `.tar.gz` | `3481d7d84087ebb36481e0d77257f19b9fd8ef2e8c2eeb568a11392713a9f340` |
+| Skill zip | `041906f464e880058ba2a800b5494fceb7019c97b0e9e04e9c19d7fe91d3ff3f` |
 
-> The skill zip is **byte-for-byte identical** to the 1.3.0 one (same sha256): this release only touched the workbench and the code inside the image, while `SKILL.md` and `references/tools.md` stayed as they were. The image tar did change, because `src/` gained two files — `prefs.js` and `version.js` (app layer 25 → 27 files).
+> The 1.3.2 skill zip is **no longer byte-for-byte identical** to the previous one: `SKILL.md` and `references/tools.md` each gained three sections — the three-tier time precedence, `00:00:00` meaning "no time of day", and the two-tier unknown-field handling. The image tar changed too (`src/tools.js`, `src/db.js`, both entry points and the workbench template moved; the app layer is still 27 files).
 
 ```bash
 node scripts/build-image-tar.mjs --gzip      # produce the image file without Docker → dist/
 node scripts/verify-image-archive.mjs         # structure + byte-for-byte compare against the working tree
 node scripts/pack-octop-skill.mjs             # skill zip → dist/
-docker load -i mylife-finance-mcp_1.3.1-linux-amd64.tar.gz
+docker load -i mylife-finance-mcp_1.3.2-linux-amd64.tar.gz
 ```
 
-GitHub Release: [v1.3.1](https://github.com/Zheny918/mylife-finance/releases/tag/v1.3.1) (following the 1.2.4 convention: release notes and checksums only — the image tar exceeds the repo file limit and is never committed; grab the artifacts from `dist/` on the build machine).
+GitHub Release: [v1.3.2](https://github.com/Zheny918/mylife-finance/releases/tag/v1.3.2) (following the 1.2.4 convention: release notes and checksums only — the image tar exceeds the repo file limit and is never committed; grab the artifacts from `dist/` on the build machine).
 
-sha256 for 1.2.4 / 1.3.0, the differences between the archive formats, and the QNAP import steps are in [docs/OCTOP-DEPLOY.en.md §14](docs/OCTOP-DEPLOY.en.md) (the 1.2.2 and 1.2.3 artifacts are gone, but their checksums are still listed there for reference).
+sha256 for 1.3.0 / 1.3.1, the differences between the archive formats, and the QNAP import steps are in [docs/OCTOP-DEPLOY.en.md §14](docs/OCTOP-DEPLOY.en.md) (the 1.1.x ~ 1.2.4 artifacts are gone, but their checksums are still listed there for reference).
 
 ### 9.2 Version history
 
 | Version | In one line |
 |---|---|
-| **1.3.1** | Language now has two layers: the **ZH / EN** button in the top-right of the workbench changes this browser only (session cookie), while **putting `?lang=en` on the MCP connector URL** writes it into the account default (`user_prefs`, so it follows you to another device and survives a container restart). Also fixed `serverInfo.version` to read `package.json` (it still reported `1.0.0` in 1.3.0) and `test-api-import` still sending the long-dead `x-user-id`; eleven screenshots in each language |
+| **1.3.2** | Fixes three silent failures: editing a transaction's time never took effect (`tx_update`'s `inputSchema` was missing `time`, so schema-driven clients stripped it, while the handler had always read it); invalid `time`/dates were ignored silently and `time:"25:99:99"` would overwrite the existing time with `NULL` and still return `ok:true`; unknown fields were swallowed with a cheerful success. Now: three-tier precedence (`time` > time of day inside `date` > keep the existing value), invalid values error out and keep the original, unknown fields yield `ignoredFields` when something matched and a hard error when nothing did. Also unifies `00:00:00` = no time of day and `tags:""` → `NULL`, and adds `test-tool-schema.mjs` to stop schema drift |
+| 1.3.1 | Language now has two layers: the **ZH / EN** button in the top-right of the workbench changes this browser only (session cookie), while **putting `?lang=en` on the MCP connector URL** writes it into the account default (`user_prefs`, so it follows you to another device and survives a container restart). Also fixed `serverInfo.version` to read `package.json` (it still reported `1.0.0` in 1.3.0) and `test-api-import` still sending the long-dead `x-user-id`; eleven screenshots in each language |
 | 1.3.0 | Chinese and English: the workbench UI, MCP tool descriptions, error messages and the generated dashboard can all be served in English (`?lang=en`, cookie, `Accept-Language`, `MYLF_LANG`); categories gained `name_en` (137 built-in English names, `Dining Out` resolves to `外出美食`); docs now ship as `README.en.md` and `docs/OCTOP-DEPLOY.en.md`. **Data and tool names are unchanged**, so a Chinese deployment upgrades invisibly |
 | 1.2.4 | Reports split: each of account / member / merchant / project is split into an "income" and an "expense" pie chart (10 in total), each with a fixed definition instead of switching by "type" |
 | 1.2.3 | Transactions pagination (default 20/page, 20–1000 selectable) + two total rows (this page / all); reports default to the current year; top-level categories collapse with a tinted background |
@@ -312,7 +318,7 @@ mylife-finance-skill/
 ├── docs/pic/                    # UI screenshots (README §3.1; palette-compressed, 9.9MB→2.2MB)
 ├── docs/archive/                # pre-trim originals (v1.2.2)
 ├── octop-skill/                 # Octop skill source (packed into dist/*.zip)
-├── scripts/                     # packaging / images / test suites / data reset / i18n gates / screenshot compression
+├── scripts/                     # packaging / images / 13 test suites / schema-drift gate / data reset / i18n gates / screenshot compression
 ├── fixtures/                    # import samples and test files
 ├── dist/                        # build artefacts
 └── src/
