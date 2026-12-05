@@ -99,11 +99,17 @@
   .dr-grid { display:grid; grid-template-columns:repeat(7,30px); gap:2px; }
   .dr-grid span { text-align:center; font-size:11px; color:var(--muted); padding:2px 0 4px; }
   .dr-grid b { text-align:center; font-size:12.5px; font-weight:400; height:28px; line-height:28px; border-radius:7px; cursor:pointer; }
-  .dr-grid b:hover { background:#eef2f7; }
-  .dr-grid b.mute { color:#c7ccd6; }
-  .dr-grid b.in { background:#e8f0fe; color:var(--accent); }
+  /* 月初前置空白格是「哑」的：点它不该有任何反应，所以既不给手型也不给 hover */
+  .dr-grid b.mute { color:#c7ccd6; pointer-events:none; cursor:default; }
+  /* 区间内用「细底带」而不是整格铺色：整片同色会让日历看着像只读表格，
+     只有首尾实心 + 中间一条淡带，才看得出「哪些格子能点、区间从哪到哪」 */
+  .dr-grid b.in { background:#f6faff; color:#185fa5; box-shadow:inset 0 -2px 0 #d7e5f9; }
   .dr-grid b.edge { background:var(--accent); color:#fff; }
-  .dr-grid b.today { box-shadow:inset 0 0 0 1px var(--accent); }
+  /* hover 放在 .in/.edge 之后才生效：以前 in-range 的格子 hover 没反应，看着更「死」 */
+  .dr-grid b:hover { background:#dce8f8; }
+  .dr-grid b.edge:hover { background:var(--accent); }
+  /* today 用 outline 而不是 box-shadow，免得把 .in 的底带盖掉 */
+  .dr-grid b.today { outline:1px solid var(--accent); outline-offset:-1px; }
   .dr-foot { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 12px; margin-top:8px; border-top:1px solid var(--line); background:#fbfcfe; }
   .dr-foot .hint { font-size:12px; color:var(--muted); }
   /* 收支明细底部分页条：左侧页码，右侧「前往 / 总条数 / 每页条数」 */
@@ -225,11 +231,11 @@
             <div class="dr-main">
               <div class="dr-months">
                 <div>
-                  <div class="dr-mhead"><button data-mv="-1" title="上一月">«</button><span id="rpCalHeadA"></span><span></span></div>
+                  <div class="dr-mhead"><button data-mv="-2" title="前两个月">«</button><span id="rpCalHeadA"></span><span></span></div>
                   <div class="dr-grid" id="rpCalA"></div>
                 </div>
                 <div>
-                  <div class="dr-mhead"><span></span><span id="rpCalHeadB"></span><button data-mv="1" title="下一月">»</button></div>
+                  <div class="dr-mhead"><span></span><span id="rpCalHeadB"></span><button data-mv="2" title="后两个月">»</button></div>
                   <div class="dr-grid" id="rpCalB"></div>
                 </div>
               </div>
@@ -338,11 +344,11 @@
             <div class="dr-main">
               <div class="dr-months">
                 <div>
-                  <div class="dr-mhead"><button data-mv="-1" title="上一月">«</button><span id="fCalHeadA"></span><span></span></div>
+                  <div class="dr-mhead"><button data-mv="-2" title="前两个月">«</button><span id="fCalHeadA"></span><span></span></div>
                   <div class="dr-grid" id="fCalA"></div>
                 </div>
                 <div>
-                  <div class="dr-mhead"><span></span><span id="fCalHeadB"></span><button data-mv="1" title="下一月">»</button></div>
+                  <div class="dr-mhead"><span></span><span id="fCalHeadB"></span><button data-mv="2" title="后两个月">»</button></div>
                   <div class="dr-grid" id="fCalB"></div>
                 </div>
               </div>
@@ -837,9 +843,10 @@ function initDateRange(prefix, onChange) {
   }
 
   function updateHint() {
+    // 这两句以前没走 T()：英文界面里提示仍是中文（en.json 里其实早有词条，接上就行）
     hint.textContent = selA && selE
       ? `${selA} ~ ${selE}`
-      : (selA ? '再点一天作为结束日期' : '请选择开始日期');
+      : (selA ? T('再点一天作为结束日期') : T('请选择开始日期'));
   }
 
   function markPreset() {
@@ -901,8 +908,10 @@ function initDateRange(prefix, onChange) {
     render();
   }
   function shiftMonth(n) {
-    const m = cursor.m + n;
-    cursor = m < 1 ? { y: cursor.y - 1, m: 12 } : (m > 12 ? { y: cursor.y + 1, m: 1 } : { y: cursor.y, m });
+    // 每次跨两个月（data-mv=±2）。不能写成 `m + n` 再判断越界一次 —— 12 月 +2 会算成 14，
+    // 落到「>12 ⇒ 次年 1 月」，只前进了一个月，跨年那一下就短了。用 Date 正常进位。
+    const d = new Date(cursor.y, cursor.m - 1 + n, 1);
+    cursor = { y: d.getFullYear(), m: d.getMonth() + 1 };
     render();
   }
   function commit() {
@@ -936,6 +945,13 @@ function initDateRange(prefix, onChange) {
     if (t.dataset.d) { pick(t.dataset.d); return; }
   });
   // 点面板外收起（丢弃未确认的选择）。桩环境没有 document.addEventListener，做能力判断。
+  //
+  // ★ 必须注册在**捕获阶段**（第三个参数 true）。原因：点日历格子时 pick() 会立刻
+  //   `grid.innerHTML = ...` 重绘，被点中的那个 <b> 当场从文档里被摘掉；等事件冒泡到
+  //   document 再判断时，`wrap.contains(t)` 对这颗已经脱离文档的节点返回 false，
+  //   于是「点自己人」被当成「点外面」→ 面板当场收起，第二次点击根本没机会发生。
+  //   捕获阶段在目标节点的处理器之前执行，此时它还在文档里，判断才准确。
+  //   （预设按钮不受影响：它们只改 class，不被重建，所以一直能连点两下。）
   if (typeof document.addEventListener === 'function') {
     document.addEventListener('click', (e) => {
       if (!pop.classList.contains('open')) return;
@@ -943,7 +959,7 @@ function initDateRange(prefix, onChange) {
       if (t === text) return;
       if (wrap.contains && wrap.contains(t)) return;
       cancel();
-    });
+    }, true);
   }
 
   syncText();

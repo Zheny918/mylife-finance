@@ -683,5 +683,7 @@
   "日期格式不对：{v}（应为 YYYY-MM-DD）": "Invalid date: {v} (expected YYYY-MM-DD)",
   "日期不存在：{v}": "No such date: {v}",
   "时间格式不对：{v}（应为 HH:MM 或 HH:MM:SS）": "Invalid time: {v} (expected HH:MM or HH:MM:SS)",
-  "不支持的字段：{fields}": "Unsupported field(s): {fields}"
+  "不支持的字段：{fields}": "Unsupported field(s): {fields}",
+  "前两个月": "Previous two months",
+  "后两个月": "Next two months"
 }

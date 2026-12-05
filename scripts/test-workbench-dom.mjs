@@ -153,6 +153,12 @@ const navButtons = [...HTML.matchAll(/data-tab="([^"]+)"/g)].map((m) => {
 const document = {
   getElementById: (id) => (registry.has(id) ? registry.get(id) : null),
   createElement: (tag) => makeEl(tag),
+  // 页面级 click 监听：模板用它实现「点面板外收起」。桩里要真记下 capture 标记 ——
+  // 1.3.2 那个「点一天面板就消失」的 bug 只有区分捕获/冒泡阶段才能复现。
+  __docClick: [],
+  addEventListener(ev, fn, capture) { if (ev === 'click') this.__docClick.push({ fn, capture: !!capture }); },
+  __fireClickCapture(target) { this.__docClick.filter((h) => h.capture).forEach((h) => h.fn({ target })); },
+  __fireClickBubble(target) { this.__docClick.filter((h) => !h.capture).forEach((h) => h.fn({ target })); },
   querySelector(sel) {
     const m = /data-tab="([^"]+)"/.exec(sel || '');
     if (m) return navButtons.find((b) => b.dataset.tab === m[1]) || null;
@@ -407,6 +413,72 @@ console.log('\n=== 日期区间控件 ===');
   $('rpRangeOk').click();
   await tick();
   ok('报表区间控件独立可用', $('rpFrom').value.slice(8) === '01' && $('rpTo').value !== '', `${$('rpFrom').value} ~ ${$('rpTo').value}`);
+
+  // ---------- 自定义区间：点日不能把面板关掉（1.3.2 修的 bug） ----------
+  // 真实故障链：点日历格子 → pick() 立刻 `grid.innerHTML = ...` 重绘 → 被点中的 <b> 脱离文档
+  //   → 事件冒泡到 document 时 `wrap.contains(已脱离的节点)` 返回 false → 当成「点了外面」
+  //   → 面板当场收起，第二次点击根本没机会发生（预设按钮不被重建，所以一直好使）。
+  // 桩里把两段时序分开模拟：捕获阶段（节点还在）→ 面板处理器（重绘）→ 冒泡阶段（节点已脱离）。
+  // 页面里有两个区间控件（报表 rp + 明细 f），各注册一次，所以期望 2 条且全部是捕获
+  const capHooks = document.__docClick.filter((h) => h.capture);
+  ok('两个区间控件的「点外面收起」都注册在捕获阶段',
+    capHooks.length === 2 && capHooks.length === document.__docClick.length,
+    document.__docClick.map((h) => (h.capture ? 'capture' : 'bubble')).join(',') || '未注册');
+  ok('空白格不再响应鼠标', /\.dr-grid b\.mute[^}]*pointer-events:none/.test(HTML));
+  ok('翻页一次两个月（不再是一个月）',
+    /data-mv="-2"/.test(HTML) && /data-mv="2"/.test(HTML) && !/data-mv="-1"/.test(HTML) && !/data-mv="1"/.test(HTML));
+
+  // 只有「面板内部」的点才算 inside；脱离文档的节点按真实浏览器语义算 outside
+  $('fRangeWrap').contains = (t) => !!(t && t.__inside);
+  // 打开面板走真实入口（点输入框）。initDateRange 的返回值是模板 IIFE 里的 const，
+  // vm 跑完就出了作用域，测试拿不到 fRange.open()，只能从 DOM 事件驱动。
+  $('fRangeText').click();
+  ok('面板默认提示走 T()（英文界面不残留中文）',
+    $('fRangeHint').textContent === L('请选择开始日期', 'Please pick a start date'), $('fRangeHint').textContent);
+
+  // 桩的 fire(ev, target) 自己会把 target 包成事件对象，这里**直接传伪节点**
+  // （写成 { target: dayA } 会变成 e.target.target，取不到 dataset，处理器静默返回）
+  const dayA = { dataset: { d: '2026-03-05' }, __inside: true };
+  document.__fireClickCapture(dayA);              // 捕获阶段：格子还在文档里
+  $('fRangePop').fire('click', dayA);             // 面板处理器：pick + 立即重绘
+  document.__fireClickBubble({ dataset: { d: '2026-03-05' } }); // 冒泡阶段：此时节点已脱离
+  ok('点第一下后面板不收起（能接着点第二下）', $('fRangePop').classList.contains('open'));
+  ok('点第一下已记下开始日', $('fRangeHint').textContent === L('再点一天作为结束日期', 'Click another day to set the end date'), $('fRangeHint').textContent);
+
+  const dayB = { dataset: { d: '2026-04-10' }, __inside: true };
+  document.__fireClickCapture(dayB);
+  $('fRangePop').fire('click', dayB);
+  document.__fireClickBubble({ dataset: { d: '2026-04-10' } });
+  ok('点第二下区间成形', $('fRangeHint').textContent.includes('2026-03-05') && $('fRangeHint').textContent.includes('2026-04-10'), $('fRangeHint').textContent);
+
+  // 空白格（无 data-d）点了不能改变已选区间
+  const hintBefore = $('fRangeHint').textContent;
+  $('fRangePop').fire('click', { dataset: {} });
+  ok('点空白格不改变已选区间', $('fRangeHint').textContent === hintBefore, $('fRangeHint').textContent);
+
+  // 翻页：一次跨两个月。
+  // ★ 跨年那一下最容易缩水：老写法 `m + n` 越界只进一年、月份直接落 1，
+  //   于是「12 月 +2」变成「次年 1 月」——只走了一个月，界面上看不出来。
+  const monthHead = (y, m) => L(`${y} 年 ${m} 月`, `${m}/${y}`);
+  const nowD = new Date();
+  const cur0 = { y: nowD.getFullYear(), m: nowD.getMonth() + 1 };
+  ok('左月默认当月', $('fCalHeadA').textContent === monthHead(cur0.y, cur0.m), $('fCalHeadA').textContent);
+  const plus2 = new Date(cur0.y, cur0.m - 1 + 2, 1);
+  const plus3 = new Date(cur0.y, cur0.m - 1 + 3, 1);
+  const expA = { y: plus2.getFullYear(), m: plus2.getMonth() + 1 };
+  $('fRangePop').fire('click', { dataset: { mv: '2' } });
+  ok('翻页一次跨两个月', $('fCalHeadA').textContent === monthHead(expA.y, expA.m),
+    `${monthHead(cur0.y, cur0.m)} → ${$('fCalHeadA').textContent}`);
+  ok('右月跟着左月+1（两月并排不脱节）',
+    $('fCalHeadB').textContent === monthHead(plus3.getFullYear(), plus3.getMonth() + 1), $('fCalHeadB').textContent);
+  $('fRangePop').fire('click', { dataset: { mv: '-2' } });
+  ok('往回翻同样跨两个月（回得来）',
+    $('fCalHeadA').textContent === monthHead(cur0.y, cur0.m), $('fCalHeadA').textContent);
+
+  // 点面板外才收起
+  document.__fireClickCapture({ dataset: {} });
+  ok('点面板外才收起', !$('fRangePop').classList.contains('open'));
+  // 面板已经收起、from/to 仍是空（这轮选的区间没点「确定」），不需要额外清理
 }
 
 console.log('\n=== 报表口径 ===');
