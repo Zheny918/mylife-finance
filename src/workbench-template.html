@@ -2235,7 +2235,8 @@ document.getElementById('txSubmit').addEventListener('click', async () => {
     member: document.getElementById('tMember').value || undefined,
     merchant: document.getElementById('tMerchant').value || undefined,
     project: document.getElementById('tProject').value || undefined,
-    tags: document.getElementById('tTags').value || undefined,
+    // 空串照传：服务端按「没有标签」归一成 NULL；传 undefined 的话清空标签这个动作会被丢掉
+    tags: document.getElementById('tTags').value || '',
   };
   try {
     if (editingTxId) { await api('PUT', '/api/transactions/' + editingTxId, body); toast('已更新'); editingTxId = null; document.getElementById('txFormTitle').textContent = '手工记账'; document.getElementById('txCancel').style.display = 'none'; }

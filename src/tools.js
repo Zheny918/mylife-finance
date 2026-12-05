@@ -76,26 +76,65 @@ function localNow() {
 }
 
 /**
- * 解析「日期 + 时间」：
- *   - '2026-11-16'            → date=2026-11-16, time=null
- *   - '2026-11-16T14:32:05'   → date=2026-11-16, time=14:32:05
- *   - '2026-11-16 14:32'      → time=14:32:00
- *   - 显式 time 参数优先
- * date 始终只存 YYYY-MM-DD，所有按日/按月/按年的比较都不受影响。
+ * 日期解析：'YYYY-MM-DD' / 带时分秒的 ISO / epoch 毫秒 → 只保留 YYYY-MM-DD。
+ *
+ * 为什么不再「认不出就原样存」：`normalizeDate` 兜底会把 '2026/13/45' 这类垃圾
+ * 原样写进库，之后按年/按月查询全查不到，而且没有任何报错。这里改成显式校验：
+ * 格式不对、月份超范围、2 月 30 号，一律报错，宁可让调用方当场知道。
  */
-function splitDateTime(v, explicitTime) {
-  const now = localNow();
-  let date = now.date;
-  let time = null;
-  if (v !== null && v !== undefined && String(v).trim() !== '') {
-    const s = String(v).trim();
-    date = normalizeDate(s) || now.date;
-    const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{1,2}:\d{2}(?::\d{2})?)/.exec(s);
-    if (m) time = normTime(m[2]);
+function parseDay(raw, original) {
+  const d = normalizeDate(raw);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || ''));
+  if (!m) throw err('日期格式不对：{v}（应为 YYYY-MM-DD）', { v: original });
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const da = Number(m[3]);
+  const probe = new Date(Date.UTC(y, mo - 1, da));
+  if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== da) {
+    throw err('日期不存在：{v}', { v: original });
   }
-  const t = normTime(explicitTime);
-  if (t) time = t;
-  return { date, time };
+  return `${m[1]}-${m[2]}-${m[3]}`;
+}
+
+/**
+ * 解析「日期 + 时刻」，三档优先级（1.3.2 起；以前是「既有 time 压住一切」）：
+ *
+ *   1. 显式 time 参数            —— 说了算
+ *   2. date 里自带的时分秒        —— '2026-12-04T18:51:00' 的时间部分
+ *   3. 都没有 → 保留原值（fallback） —— 只改日期时不会把时刻冲掉
+ *
+ * 两条硬规则：
+ *   - **非法值报错，不静默吞**。以前 time='25:99:99' 会被 normTime 判空、
+ *     然后把原本的时刻**清成 null**，调用方还收到 ok:true。
+ *   - **'00:00:00' 归一成 null**（= 未设时刻）。工作台表单对没有时刻的记录
+ *     补的就是 00:00:00，不做归一会导致「同一含义两种存储」，读回口径分裂。
+ */
+function resolveDateTime(input, fallback) {
+  const args = input || {};
+  const fb = fallback || {};
+  const hasDate = args.date !== undefined;
+  const raw = hasDate && args.date !== null ? String(args.date).trim() : '';
+
+  const date = raw ? parseDay(raw, args.date) : fb.date || localNow().date;
+
+  let time;
+  if (args.time !== undefined) {
+    const s = args.time === null ? '' : String(args.time).trim();
+    if (!s) time = null;
+    else {
+      time = normTime(s);
+      if (time === null) throw err('时间格式不对：{v}（应为 HH:MM 或 HH:MM:SS）', { v: args.time });
+    }
+  } else {
+    const m = raw ? /^\d{4}-\d{2}-\d{2}[T ](\d{1,2}:\d{2}(?::\d{2})?)/.exec(raw) : null;
+    if (m) {
+      time = normTime(m[1]);
+      if (time === null) throw err('时间格式不对：{v}（应为 HH:MM 或 HH:MM:SS）', { v: args.date });
+    } else {
+      time = fb.time || null;
+    }
+  }
+  return { date, time: time === '00:00:00' ? null : time };
 }
 
 /**
@@ -155,10 +194,10 @@ function txAdd(args) {
   const merchantId = args.merchant ? getOrCreate('merchants', { name: args.merchant }, {}, userId) : null;
   const projectId = args.project ? getOrCreate('projects', { name: args.project }, {}, userId) : null;
   const id = uid();
-  const { date, time } = splitDateTime(args.date, args.time);
+  const { date, time } = resolveDateTime(args, { date: localNow().date, time: null });
   db.prepare(
     'INSERT INTO transactions (id, user_id, account_id, to_account_id, category_id, type, amount, description, date, tags, member_id, merchant_id, project_id, time) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
-  ).run(id, userId, accountId, toAccountId, categoryId, type, Number(args.amount), args.description || '', date, args.tags || null, memberId, merchantId, projectId, time);
+  ).run(id, userId, accountId, toAccountId, categoryId, type, Number(args.amount), args.description || '', date, String(args.tags || '').trim() === '' ? null : args.tags, memberId, merchantId, projectId, time);
   return { ok: true, transaction: getTransaction(id) };
 }
 
@@ -261,14 +300,13 @@ function txUpdate(args) {
   if (args.amount !== undefined) { sets.push('amount = ?'); vals.push(Number(args.amount)); }
   if (args.description !== undefined) { sets.push('description = ?'); vals.push(args.description); }
   if (args.date !== undefined || args.time !== undefined) {
-    const dt = splitDateTime(
-      args.date !== undefined ? args.date : existing.date,
-      args.time !== undefined ? args.time : existing.time
-    );
+    // 优先级：显式 time > date 自带的时分秒 > 原有时刻（只改日期时不许把时间冲掉）
+    const dt = resolveDateTime(args, { date: existing.date, time: existing.time });
     sets.push('date = ?'); vals.push(dt.date);
     sets.push('time = ?'); vals.push(dt.time);
   }
-  if (args.tags !== undefined) { sets.push('tags = ?'); vals.push(args.tags); }
+  // 空串 / 全空白 → NULL：库里只有一种「没有标签」，前端读回统一是 ''
+  if (args.tags !== undefined) { sets.push('tags = ?'); vals.push(String(args.tags).trim() === '' ? null : args.tags); }
   if (args.member !== undefined) { sets.push('member_id = ?'); vals.push(args.member ? getOrCreate('members', { name: args.member }, {}, userId) : null); }
   if (args.merchant !== undefined) { sets.push('merchant_id = ?'); vals.push(args.merchant ? getOrCreate('merchants', { name: args.merchant }, {}, userId) : null); }
   if (args.project !== undefined) { sets.push('project_id = ?'); vals.push(args.project ? getOrCreate('projects', { name: args.project }, {}, userId) : null); }
@@ -1591,11 +1629,16 @@ const list = [
     handler: txList,
   },
   {
-    name: 'tx_update', description: '按 id 修改一笔交易。userId 可选。',
+    name: 'tx_update', description: '按 id 修改一笔交易。只传要改的字段；date 可带时分秒（2026-12-04T18:51:00），也可单独传 time。userId 可选。',
     inputSchema: { type: 'object', properties: {
       id: { type: 'string' }, userId: { type: 'string' }, account: { type: 'string' }, toAccount: { type: 'string' },
+      accountType: { type: 'string', description: '账户类型 DEBIT_CARD/CREDIT_CARD/INVESTMENT/CASH/E_WALLET/OTHER' },
+      toAccountType: { type: 'string' },
       category: { type: 'string' }, type: { type: 'string' }, amount: { type: 'number' },
-      description: { type: 'string' }, date: { type: 'string' }, tags: { type: 'string' },
+      description: { type: 'string' },
+      date: { type: 'string', description: '日期 YYYY-MM-DD，也可传 2026-11-16T14:32:05 带时分秒；只改日期时原有时刻保留' },
+      time: { type: 'string', description: '时分秒 HH:MM:SS，配合 date 使用' },
+      tags: { type: 'string' },
       member: { type: 'string' }, merchant: { type: 'string' }, project: { type: 'string' },
     }, required: ['id'] },
     handler: txUpdate,
@@ -1824,6 +1867,23 @@ const list = [
 const map = {};
 for (const t of list) map[t.name] = t;
 
+/*
+ * 入参里哪些键是「这个工具没声明」的 —— 1.3.2 起 MCP 入口靠它止血「静默忽略」。
+ *
+ * 只有 id / userId 这类身份字段不算「有意修改」：否则任何带 id 的调用都会被当成
+ * 「命中了一个已知字段」，拼错成 {id, remark} 就永远报不出错。
+ * `_` 开头的键是客户端私有元数据，一律放过（不报错也不提示）。
+ */
+const IDENTITY_ARGS = new Set(['id', 'userId']);
+
+function scanUnknownArgs(def, args) {
+  const allowed = new Set(Object.keys((def.inputSchema && def.inputSchema.properties) || {}));
+  const keys = Object.keys(args || {}).filter((k) => k !== 'userId' && k.charAt(0) !== '_');
+  const unknown = keys.filter((k) => !allowed.has(k));
+  const meaningful = keys.filter((k) => allowed.has(k) && !IDENTITY_ARGS.has(k));
+  return { unknown, reject: unknown.length > 0 && meaningful.length === 0 };
+}
+
 /**
  * 按语言产出工具清单（给 MCP 的 tools/list 用）。
  *
@@ -1858,7 +1918,7 @@ function listFor(lang) {
 }
 
 module.exports = {
-  list, map, listFor,
+  list, map, listFor, scanUnknownArgs,
   txAdd, txList, txUpdate, txDelete,
   accountAdd, accountList, accountUpdate, accountDelete,
   categoryAdd, categoryList, categoryUpdate, categoryDelete,

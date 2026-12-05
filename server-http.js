@@ -137,13 +137,32 @@ function rpcHandle(msg, userId, lang) {
         }
         callArgs.userId = userId;
 
+        /*
+         * 未知字段：不再「收下就忘、还回 ok:true」。
+         *
+         * 分两档，刻意不一刀切：
+         *   - 一个「有意义的」已知字段都没命中（只有 id / userId 这类身份字段）
+         *     → 直接报错。这种调用百分之百是拼错了字段名，回 ok 等于骗人。
+         *   - 命中了一部分，另有多余字段 → 正常执行，但结果里带 ignoredFields，
+         *     让调用方看得见「这几个我没理」。
+         * `_` 开头的键（客户端私有元数据）两档都放过，不报错也不提示。
+         */
+        const guard = tools.scanUnknownArgs(def, params.arguments || {});
+        if (guard.reject) {
+          return rpcToolError(id, i18n.t('不支持的字段：{fields}', { fields: guard.unknown.join('、') }, lang));
+        }
+
         try {
           // withLang：handler 是同步的，作用域内所有 i18n.t() 都用本次请求语言
           const result = i18n.withLang(lang, () => def.handler(callArgs));
+          const payload =
+            guard.unknown.length && result && typeof result === 'object' && !Array.isArray(result)
+              ? Object.assign({}, result, { ignoredFields: guard.unknown })
+              : result;
           return {
             jsonrpc: '2.0',
             id,
-            result: { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] },
+            result: { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] },
           };
         } catch (e) {
           return rpcToolError(id, i18n.localizeError(e, lang));

@@ -240,6 +240,24 @@ function normalizeDate(v) {
   }
 })();
 
+// 一次性迁移：把「同一含义的两种空值」归一（幂等）
+//
+// 起因：time 列同时存在 NULL（MCP 建、没传时刻）与 '00:00:00'（工作台表单对没有
+// 时刻的记录补的就是 00:00:00），两者语义相同却让「判空」口径分裂 —— 一会儿
+// 读到 null，一会儿读到 '00:00:00'。tags 的 '' 与 NULL 同理。
+// 1.3.2 起：'00:00:00' 与 '' 一律视为「未设」，统一成 NULL。
+(function normalizeEmptyFields() {
+  try {
+    const t = db.prepare("UPDATE transactions SET time = NULL WHERE time = '00:00:00' OR time = ''").run();
+    const g = db.prepare("UPDATE transactions SET tags = NULL WHERE tags = ''").run();
+    const nt = Number((t && t.changes) || 0);
+    const ng = Number((g && g.changes) || 0);
+    if (nt || ng) console.error(`[mylife-finance] normalized ${nt} empty times, ${ng} empty tag fields`);
+  } catch (e) {
+    console.error('[mylife-finance] empty-field normalize skipped:', e.message);
+  }
+})();
+
 // ---------- 内置初始分类（两级树，安装即用，无需从 MyLifeOS 导入） ----------
 /*
  * 内置期初分类树：14 个支出顶级 + 4 个收入顶级，共 137 个分类。

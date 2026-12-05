@@ -305,6 +305,50 @@ const put = (p, body) => req(p, { method: 'PUT', headers: { 'content-type': 'app
     !!mt && mt.categoryParent === catL1Name && mt.category === catL2Name && 'toAccount' in mt,
     JSON.stringify(mt || null));
 
+  // ---------- 7. 时间与标签语义（1.3.2） ----------
+  // 读路径全部走 T.txUpdate，与 MCP 的 tx_update 同一份实现（api.js 直接把 body 透传过去），
+  // 所以这一组同时守住「AI 改时间」和「工作台改时间」两条路径。
+  console.log('\n=== 时间与标签语义 ===');
+  const semAcc = '语义账户-' + tag;
+  const s1 = await post('/api/transactions', { account: semAcc, amount: 10, type: 'EXPENSE', category: catL2Name, date: '2026-03-05T09:15:30', description: '语义-' + tag });
+  const sid = s1.json && s1.json.transaction && s1.json.transaction.id;
+  ok('基线：date 里的时分秒落库', s1.status === 200 && s1.json.transaction.time === '09:15:30', JSON.stringify(s1.json && s1.json.transaction));
+
+  // P0-2 的核心：date 自带时分秒必须能改掉原时刻（旧实现被「既有 time 压住」而不生效）
+  const u1 = await put('/api/transactions/' + sid, { date: '2026-06-01T21:45:10' });
+  ok('date 带 T 时改写时刻（P0-2）', u1.status === 200 && u1.json.transaction.date === '2026-06-01' && u1.json.transaction.time === '21:45:10', JSON.stringify(u1.json && u1.json.transaction));
+
+  // 只改日期时，原有时刻不能被冲掉（三档优先级里的 fallback）
+  const u2 = await put('/api/transactions/' + sid, { date: '2026-06-02' });
+  ok('date 不带 T 时保留原时刻', u2.status === 200 && u2.json.transaction.date === '2026-06-02' && u2.json.transaction.time === '21:45:10', JSON.stringify(u2.json && u2.json.transaction));
+
+  // 显式 time 优先级最高，且能和 date 拆开传
+  const u3 = await put('/api/transactions/' + sid, { date: '2026-06-02', time: '07:05:00' });
+  ok('显式 time 压住 date（可分开传）', u3.status === 200 && u3.json.transaction.time === '07:05:00', JSON.stringify(u3.json && u3.json.transaction));
+
+  // 非法时刻必须报错，且不能把原时刻静默删掉（旧实现 normTime 返回 null → 时刻没了还回 ok）
+  const u4 = await put('/api/transactions/' + sid, { time: '25:99:99' });
+  ok('非法 time 报 400 而不是清空', u4.status === 400, `status=${u4.status} body=${u4.body}`);
+  const after4 = await req('/api/transactions?q=' + encodeURIComponent('语义-' + tag));
+  ok('非法 time 之后原时刻仍在', after4.json.transactions[0].time === '07:05:00', JSON.stringify(after4.json && after4.json.transactions[0]));
+
+  // 非法日期同理：以前 '2026-02-30' 会原样落库
+  const u5 = await put('/api/transactions/' + sid, { date: '2026-02-30' });
+  ok('不存在的日期报 400', u5.status === 400, `status=${u5.status} body=${u5.body}`);
+
+  // 00:00:00 ≡ 未设时刻（与表单补的 00:00:00 归一，避免同一含义两种存储）
+  const u6 = await put('/api/transactions/' + sid, { date: '2026-06-02T00:00:00' });
+  ok('00:00:00 归一为「未设时刻」', u6.status === 200 && u6.json.transaction.time === null, JSON.stringify(u6.json && u6.json.transaction));
+
+  // tags：读视图一律归一成 ''（UI 只认一种「没有标签」）；物理存储是否为 NULL 由
+  // scripts/test-mcp-tx-contract.mjs 直读库表断言，这里只守接口口径与「能清空」。
+  const u7 = await put('/api/transactions/' + sid, { tags: '标签-' + tag });
+  ok('tags 写入正常', u7.status === 200 && u7.json.transaction.tags === '标签-' + tag, JSON.stringify(u7.json && u7.json.transaction));
+  const u8 = await put('/api/transactions/' + sid, { tags: '' });
+  ok('tags 能被清空（清空后读回空串）', u8.status === 200 && u8.json.transaction.tags === '', JSON.stringify(u8.json && u8.json.transaction));
+  const cEmptyTag = await post('/api/transactions', { account: semAcc, amount: 3, type: 'EXPENSE', category: catL2Name, date: '2026-03-05', description: '空标签-' + tag, tags: '' });
+  ok('新建时空 tags 归一为空串', cEmptyTag.status === 200 && cEmptyTag.json.transaction.tags === '', JSON.stringify(cEmptyTag.json && cEmptyTag.json.transaction));
+
   console.log(`\n结果：${pass} 通过 / ${failures.length} 失败`);
   if (failures.length) {
     console.log('失败项：');

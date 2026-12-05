@@ -53,8 +53,22 @@ function handle(msg) {
         return;
       }
       try {
+        // 与 HTTP 入口同一套未知字段规则：一个已知字段都没命中就报错，否则带 ignoredFields
+        const guard = tools.scanUnknownArgs(def, args || {});
+        if (guard.reject) {
+          send({
+            jsonrpc: '2.0',
+            id: msg.id,
+            result: { content: [{ type: 'text', text: `Error: 不支持的字段：${guard.unknown.join('、')}` }], isError: true },
+          });
+          return;
+        }
         const result = def.handler(args || {});
-        send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] } });
+        const payload =
+          guard.unknown.length && result && typeof result === 'object' && !Array.isArray(result)
+            ? Object.assign({}, result, { ignoredFields: guard.unknown })
+            : result;
+        send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] } });
       } catch (e) {
         send({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: `Error: ${e.message}` }], isError: true } });
       }

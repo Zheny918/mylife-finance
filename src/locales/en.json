@@ -677,4 +677,11 @@
   "英文显示名；传空字符串清空": "English display name; pass an empty string to clear it",
   "已存在（英文名解析到既有分类）": "Already exists (the English name resolves to the existing category)",
   "切换语言（仅本浏览器生效）": "Switch language (this browser only)"
+,
+  "按 id 修改一笔交易。只传要改的字段；date 可带时分秒（2026-12-04T18:51:00），也可单独传 time。userId 可选。": "Update one entry by id. Send only the fields you want to change; date may include the time of day (2026-12-04T18:51:00), or pass time separately. userId is optional.",
+  "日期 YYYY-MM-DD，也可传 2026-11-16T14:32:05 带时分秒；只改日期时原有时刻保留": "Date as YYYY-MM-DD, or 2026-11-16T14:32:05 to include the time; when only the date is given the existing time of day is kept",
+  "日期格式不对：{v}（应为 YYYY-MM-DD）": "Invalid date: {v} (expected YYYY-MM-DD)",
+  "日期不存在：{v}": "No such date: {v}",
+  "时间格式不对：{v}（应为 HH:MM 或 HH:MM:SS）": "Invalid time: {v} (expected HH:MM or HH:MM:SS)",
+  "不支持的字段：{fields}": "Unsupported field(s): {fields}"
 }
